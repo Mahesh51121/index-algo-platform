@@ -91,6 +91,76 @@ def test_replay_reproduces_the_backtest_simulation(stored, calendar):
     assert len(got) > 5 and got == expected
 
 
+def test_backtest_with_start_date_matches_replay_over_same_range(stored, calendar):
+    """A backtest given start/end warms up on earlier stored candles, so it takes the same
+    trades as a paper replay of that range (it used to start cold and miss early trades)."""
+    from app.core.enums import AppMode
+    from app.services import execute_backtest, submit_backtest
+    sid = replay(stored, calendar)
+    cfg = CFG.model_copy(update={"start": START.date(), "end": END.date()})
+    job = submit_backtest(stored, cfg, AppMode.TEST, "t")
+    with transaction(stored) as s:
+        run_id = s.scalar(select(m.BacktestRun.id).where(m.BacktestRun.job_id == job))
+    execute_backtest(stored, run_id, calendar)
+    with transaction(stored) as s:
+        run = s.get(m.BacktestRun, run_id)
+        assert run.status == "COMPLETED", run.error
+        bt = sorted((t.entry_time, t.direction) for t in s.scalars(
+            select(m.BacktestTrade).where(m.BacktestTrade.run_id == run_id,
+                                          m.BacktestTrade.source_id == "aggregate")))
+    got = [(e, d) for e, _, d, _, _ in closed(stored, sid)]
+    assert len(got) > 5
+    assert [e for e, _ in bt] == [e for e, _ in got]
+    assert min(e for e, _ in bt) >= START
+    assert any("options view not computed" in w for w in run.warnings)  # no VIX stored
+
+
+def test_backtest_stores_options_view_when_vix_is_available(stored, calendar):
+    from app.core.enums import AppMode
+    from app.options.paper import OPTIONS_REFERENCE_KEY
+    from app.services import execute_backtest, submit_backtest
+    with transaction(stored) as s:
+        Repository(s).set_setting(OPTIONS_REFERENCE_KEY, {
+            "vix_15m": {"2026-06-01T03:45:00+00:00": 14.0},
+            "underlyings": {"NIFTY": {"lot_size": 65, "strike_step": 50}}})
+    cfg = CFG.model_copy(update={"start": START.date(), "end": END.date()})
+    job = submit_backtest(stored, cfg, AppMode.TEST, "t")
+    with transaction(stored) as s:
+        run_id = s.scalar(select(m.BacktestRun.id).where(m.BacktestRun.job_id == job))
+    execute_backtest(stored, run_id, calendar)
+    with transaction(stored) as s:
+        n = s.scalar(select(func.count()).select_from(m.BacktestTrade).where(
+            m.BacktestTrade.run_id == run_id))
+        row = s.scalar(select(m.BacktestMetric).where(m.BacktestMetric.run_id == run_id,
+                                                      m.BacktestMetric.scope == "options"))
+    assert row is not None and len(row.metrics["trades"]) == n > 0
+    assert row.metrics["summary"]["total_trades"] == n
+    assert {t["lots"] for t in row.metrics["trades"]} <= {2, 5, 10}
+    # trades per day counts every session in the range, not only days with a trade
+    with transaction(stored) as s:
+        df, _ = load_with_benchmark(Repository(s), "NIFTY", "15m", START, END)
+    days = len(set(df.index.tz_convert("Asia/Kolkata").date))
+    assert row.metrics["summary"]["trades_per_day"] == round(n / days, 2)
+
+
+def test_options_view_prices_every_closed_paper_trade(stored, calendar):
+    from app.options.paper import OPTIONS_REFERENCE_KEY, session_options_view
+    sid = replay(stored, calendar)
+    with transaction(stored) as s:
+        with pytest.raises(ValueError):
+            session_options_view(s, sid, calendar)  # no VIX stored yet
+        Repository(s).set_setting(OPTIONS_REFERENCE_KEY, {
+            "vix_15m": {"2026-06-01T03:45:00+00:00": 14.0},
+            "underlyings": {"NIFTY": {"lot_size": 65, "strike_step": 50}}})
+    with transaction(stored) as s:
+        out = session_options_view(s, sid, calendar)
+    assert out["trades"] and len(out["trades"]) == len(closed(stored, sid))
+    t = out["trades"][0]
+    assert t["kind"] in ("CE", "PE") and t["strike"] % 50 == 0 and t["lots"] in (2, 5, 10)
+    assert t["quantity"] == t["lots"] * 65
+    assert out["summary"]["total_trades"] == len(out["trades"])
+
+
 def test_restart_every_chunk_gives_identical_results(stored, calendar):
     one = replay(stored, calendar)
     many = replay(stored, calendar, chunk=137, fresh=True)

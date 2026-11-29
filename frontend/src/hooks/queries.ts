@@ -36,7 +36,8 @@ export const usePatternStats = (instrument?: T.Instrument) => useQuery({ queryKe
 export const useBacktests = () => useQuery({ queryKey: ["backtests"], queryFn: () => api<T.BacktestSummary[]>("/backtests"), refetchInterval: (q) => (q.state.data?.some((b) => b.status === "QUEUED" || b.status === "RUNNING") ? 2000 : false) });
 export const useBacktest = (id: string | null) => useQuery({ queryKey: ["backtest", id], queryFn: () => api<T.BacktestDetail>(`/backtests/${id}`), enabled: !!id });
 export const useBacktestTrades = (id: string | null) => useQuery({ queryKey: ["backtest-trades", id], queryFn: () => api<T.BacktestTrade[]>(`/backtests/${id}/trades`), enabled: !!id });
-export const useBacktestEquity = (id: string | null) => useQuery({ queryKey: ["backtest-equity", id], queryFn: () => api<{ equity: T.CurvePoint[]; drawdown: T.CurvePoint[] }>(`/backtests/${id}/equity`), enabled: !!id });
+export const useBacktestOptions = (id: string | null) => useQuery({ queryKey: ["backtest-options", id], queryFn: () => api<T.OptionsView>(`/backtests/${id}/options`), enabled: !!id, retry: false });
+export const useBacktestEquity =(id: string | null) => useQuery({ queryKey: ["backtest-equity", id], queryFn: () => api<{ equity: T.CurvePoint[]; drawdown: T.CurvePoint[] }>(`/backtests/${id}/equity`), enabled: !!id });
 export const useBacktestEvents = (id: string | null, tradeRef: string | null) =>
   useQuery({ queryKey: ["backtest-events", id, tradeRef], queryFn: () => api<T.TradeEvent[]>(`/backtests/${id}/events`, { query: { trade_ref: tradeRef ?? undefined } }), enabled: !!id && !!tradeRef });
 

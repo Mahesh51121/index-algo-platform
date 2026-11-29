@@ -206,6 +206,19 @@ def trade_log(kind: Literal["live", "replay"] | None = None,
     return {"summary": summary, "trades": out}
 
 
+@router.get("/sessions/{session_id}/options")
+def options_view(session_id: int, request: Request, session=Depends(db),
+                 _: Principal = Depends(viewer)):
+    """Closed trades of this session as 1-strike-ITM calls/puts with 2/5/10 lots by signal
+    confidence and Zerodha charges. Premiums are modelled from India VIX."""
+    from app.options.paper import session_options_view
+    _session(session, session_id)
+    try:
+        return session_options_view(session, session_id, request.app.state.calendar)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from None
+
+
 @router.get("/sessions/{session_id}/events")
 def events(session_id: int, trade_ref: str | None = None, limit: int = Query(5000, le=50000),
            session=Depends(db), _: Principal = Depends(viewer)):

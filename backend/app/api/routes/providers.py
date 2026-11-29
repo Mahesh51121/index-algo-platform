@@ -62,6 +62,19 @@ def sync(body: KiteSync, request: Request, who: Principal = Depends(operator)):
         raise HTTPException(409, str(exc)) from None
 
 
+@router.post("/kite/options-reference")
+def options_reference(request: Request, days: int = 220, who: Principal = Depends(operator)):
+    """Download India VIX history and NFO option lot sizes / strike steps / expiries."""
+    if not 1 <= days <= 2000:
+        raise HTTPException(422, "days must be between 1 and 2000")
+    try:
+        return _kite(request).sync_options_reference(days, who.actor)
+    except ProviderAuthError as exc:
+        raise HTTPException(401, str(exc)) from None
+    except ProviderError as exc:
+        raise HTTPException(409, str(exc)) from None
+
+
 _PAGE = """<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">
 <title>Kite login</title>
 <body style="font-family:system-ui,sans-serif;max-width:560px;margin:48px auto;padding:0 16px;line-height:1.5">

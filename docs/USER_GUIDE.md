@@ -194,6 +194,17 @@ curl -H "$VIEW" "$API/reports/test-vs-paper?session_id=<id>"
 
 The backend then streams Kite ticks and builds candles. On every completed candle it runs the analysis and, when the configured conditions are met, opens, manages and closes **simulated** positions. Watch `/ws/v1/paper` or poll the endpoints above.
 
+### Options view of a paper session
+
+`GET /paper/sessions/<id>/options` shows every closed paper trade as the index option the bot would have bought:
+
+- **Contract:** a long signal buys a call and a short signal buys a put, one strike in the money. NIFTY uses its weekly Tuesday expiry and BANKNIFTY its monthly one; a trade never opens on expiry day.
+- **Lots:** by signal confidence (the 0–100 rule-agreement score, not a probability of profit): above 80 → 10 lots, 50–80 → 5 lots, below 50 → 2 lots.
+- **Charges:** Zerodha's options charges per order (brokerage, STT, exchange, SEBI, stamp duty, GST), plus 0.5% spread slippage per side.
+- **Premiums are modelled**, with Black-Scholes from India VIX (BANKNIFTY uses 1.25 × VIX), because Kite serves no history for expired options. Treat the P&L as an estimate.
+
+India VIX and the option lot sizes are refreshed after every Kite login, or on demand with `POST /providers/kite/options-reference?days=220`.
+
 ### Controls
 
 | Action | Request | Effect |

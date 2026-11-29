@@ -5,6 +5,8 @@ import threading
 import uuid
 from datetime import datetime, timedelta, timezone
 
+import numpy as np
+import pandas as pd
 
 from app.backtesting.engine import BacktestConfig, BacktestEngine
 from app.config import Settings
@@ -24,6 +26,9 @@ from app.signals.models import AggregationConfig
 from app.strategies.registry import registry
 
 OTHER = {Instrument.NIFTY: Instrument.BANKNIFTY, Instrument.BANKNIFTY: Instrument.NIFTY}
+
+
+from app.options.paper import OPTIONS_REFERENCE_KEY  # noqa: E402  (one definition)
 
 
 def load_with_benchmark(repo: Repository, instrument, timeframe, start=None, end=None):
@@ -165,17 +170,46 @@ def execute_backtest(factory, run_id: int, calendar: ExchangeCalendar) -> None:
                 if cfg.start else None
             end = datetime.combine(cfg.end, datetime.max.time(), timezone.utc) \
                 if cfg.end else None
-            df, bench = load_with_benchmark(repo, cfg.instrument, cfg.timeframe, start, end)
+            # Load candles before `start` too: they warm up indicators (no trades are taken
+            # on them), so the first days of the range trade as a paper replay would.
+            df, bench = load_with_benchmark(repo, cfg.instrument, cfg.timeframe, None, end)
             lower = repo.load_candles(cfg.instrument, cfg.intrabar_timeframe.value, start, end) \
                 if cfg.intrabar_timeframe else None
-        if df.empty:
+        warmup_warning = None
+        if start is not None:
+            first = int(df.index.searchsorted(pd.Timestamp(start)))
+            want = warmup_needed(list(cfg.strategies), cfg.strategy_params)
+            df = df.iloc[max(0, first - want):]
+            if bench is not None:
+                bench = bench[bench.index >= df.index[0]] if len(df) else bench.iloc[:0]
+            if first < want:
+                warmup_warning = (f"only {first} of {want} warm-up bars stored before the start "
+                                  "date: signals in the first sessions may differ")
+        if df.empty or (start is not None and df.index[-1] < pd.Timestamp(start)):
             raise InsufficientHistoryError("no stored candles in the selected range")
         result = BacktestEngine(cfg, calendar).run(
             df, bench, lower_timeframe=lower if lower is not None and len(lower) else None,
-            progress=progress)
+            progress=progress, trade_from=pd.Timestamp(start) if start is not None else None)
+        if warmup_warning:
+            result.warnings.append(warmup_warning)
+        options = None
+        try:  # the same trades as index options; needs India VIX from a Kite login
+            from app.options.paper import backtest_options
+            tested = df.index if start is None else df.index[df.index >= pd.Timestamp(start)]
+            sessions = len(set(tested.tz_convert("Asia/Kolkata").date))
+            with transaction(factory) as s:
+                options = backtest_options(
+                    s, result.main.trades, result.analysis.frame["quality"].astype(float),
+                    cfg.instrument.value, cfg.initial_capital, calendar, sessions)
+        except Exception as exc:  # noqa: BLE001  (never fails the index backtest)
+            result.warnings.append(f"options view not computed: {exc}"[:300])
         with transaction(factory) as s:
             run = s.get(m.BacktestRun, run_id)
             BacktestRepository(s).save_result(run, result)
+            if options is not None:
+                s.add(m.BacktestMetric(run_id=run.id, scope="options",
+                                       metrics=_json(options), equity_curve=[],
+                                       drawdown_curve=[]))
             run.status, run.progress = "COMPLETED", 1.0
             run.finished_at = datetime.now(timezone.utc)
         log_event(EventType.BACKTEST_COMPLETED, instrument=cfg.instrument.value,
@@ -305,6 +339,57 @@ class KiteService:
             repo.audit(actor, "KITE_HISTORY_SYNC", {"instrument": str(instrument),
                                                     "timeframe": str(timeframe), "days": days})
         return out
+
+    def sync_options_reference(self, days: int, actor: str) -> dict:
+        """Download India VIX 15m history (option volatility input) and the live NFO option
+        list (lot sizes, strike steps, expiries) for NIFTY and BANKNIFTY. Stored in
+        application_settings under OPTIONS_REFERENCE_KEY."""
+        from app.data.providers.kite_provider import KITE_MAX_DAYS, chunk_ranges
+        from app.core.constants import IST
+        self._require()
+        if self.state != "connected":
+            raise ProviderAuthError("connect to Kite first")
+        p = self.provider
+        nse = p._call(self.client.instruments, "NSE")
+        vix_rows = [r for r in nse if r.get("tradingsymbol") == "INDIA VIX"
+                    and r.get("segment") == "INDICES"]
+        if len(vix_rows) != 1:
+            raise ProviderError(f"expected one INDIA VIX index, found {len(vix_rows)}")
+        token = int(vix_rows[0]["instrument_token"])
+        now = datetime.now(timezone.utc)
+        naive = lambda d: d.astimezone(IST).replace(tzinfo=None)  # noqa: E731
+        vix = {}
+        for a, b in chunk_ranges(now - timedelta(days=days), now, KITE_MAX_DAYS[Timeframe.M15]):
+            for r in p._call(self.client.historical_data, token, naive(a), naive(b), "15minute"):
+                ts = pd.Timestamp(r["date"])
+                ts = ts.tz_localize(IST) if ts.tzinfo is None else ts
+                vix[ts.tz_convert("UTC").isoformat()] = float(r["close"])
+        nfo = p._call(self.client.instruments, "NFO")
+        with transaction(self.factory) as s:  # keep older VIX history; new bars win
+            old = (Repository(s).get_setting(OPTIONS_REFERENCE_KEY) or {}).get("vix_15m", {})
+        ref = {"fetched_at": now.isoformat(), "vix_15m": dict(sorted({**old, **vix}.items())),
+               "underlyings": {}}
+        for name in ("NIFTY", "BANKNIFTY"):
+            opts = [r for r in nfo if r.get("name") == name
+                    and r.get("instrument_type") in ("CE", "PE") and r.get("segment") == "NFO-OPT"]
+            if not opts:
+                raise ProviderError(f"no {name} options in the NFO instrument list")
+            expiries = sorted({str(r["expiry"]) for r in opts})
+            near = [r for r in opts if str(r["expiry"]) == expiries[0]]
+            strikes = sorted({float(r["strike"]) for r in near})
+            steps = np.diff(strikes)
+            ref["underlyings"][name] = {
+                "lot_size": int(pd.Series([int(r["lot_size"]) for r in opts]).mode()[0]),
+                "strike_step": int(pd.Series(steps[steps > 0]).mode()[0]),
+                "expiries": expiries[:8]}
+        with transaction(self.factory) as s:
+            repo = Repository(s)
+            repo.set_setting(OPTIONS_REFERENCE_KEY, ref)
+            repo.audit(actor, "KITE_OPTIONS_REFERENCE_SYNC", {"days": days,
+                                                              "vix_bars": len(vix)})
+        return {"vix_bars": len(ref["vix_15m"]), "vix_first": next(iter(ref["vix_15m"]), None),
+                "vix_last": next(reversed(ref["vix_15m"]), None),
+                "underlyings": ref["underlyings"]}
 
     def ticker_factory(self):
         from app.data.providers.kite_provider import make_ticker
