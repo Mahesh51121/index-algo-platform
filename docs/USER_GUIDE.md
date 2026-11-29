@@ -12,6 +12,8 @@ Open http://localhost:8080 (Docker) or http://localhost:5173 (`npm run dev`) and
 - **Market analysis** draws candles with indicator overlays, lower panes (RSI, MACD, ATR), confirmed chart-pattern breakouts with their boundary and neckline lines, and candlestick markers. Drag the replay slider, or press *Next candle*, to see the chart as it stood at an earlier candle.
 - **Strategies**, **Patterns** and **Signals** explain each rule, detection and decision. Select a row to see its reasons and evidence.
 - **Paper trading**, **Backtesting** and **Reports** are described in sections 5, 6 and 8 below.
+- **Trade log** lists every paper trade from every session, live and replay, with why each one closed and its P&L after modelled costs. Filter by session type, status, index and entry date, and export to CSV.
+- For the routine of running it on live data each trading day, see [`DAILY_RUN.md`](DAILY_RUN.md).
 
 Sections 1–8 give the API equivalents.
 

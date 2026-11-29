@@ -154,6 +154,58 @@ def trades(session_id: int | None = None, status: str | None = None,
     return _trades(session, session_id, status, limit)
 
 
+@router.get("/trade-log")
+def trade_log(kind: Literal["live", "replay"] | None = None,
+              status: Literal["OPEN", "CLOSED"] | None = None,
+              instrument: str | None = None, start: datetime | None = None,
+              end: datetime | None = None, limit: int = Query(2000, le=20000),
+              session=Depends(db), _: Principal = Depends(viewer)):
+    """Every paper trade across sessions, newest first, with its session, exit reason and
+    costs-included P&L, plus totals for the filtered set. All trades here are simulated."""
+    q = select(m.PaperTradeRow, m.PaperSession).join(
+        m.PaperSession, m.PaperSession.id == m.PaperTradeRow.paper_session_id)
+    if kind:
+        q = q.where(m.PaperSession.kind == kind)
+    if status:
+        q = q.where(m.PaperTradeRow.status == status)
+    if instrument:
+        q = q.where(m.PaperSession.instrument == instrument)
+    if start:
+        q = q.where(m.PaperTradeRow.entry_time >= start)
+    if end:
+        q = q.where(m.PaperTradeRow.entry_time <= end)
+    rows = session.execute(q.order_by(m.PaperTradeRow.entry_time.desc().nullslast(),
+                                      m.PaperTradeRow.id.desc()).limit(limit)).all()
+    ids = [t.id for t, _ in rows]
+    reasons: dict[int, list[str]] = {}
+    if ids:
+        for tid, payload in session.execute(
+                select(m.TradeEvent.paper_trade_id, m.TradeEvent.payload).where(
+                    m.TradeEvent.paper_trade_id.in_(ids),
+                    m.TradeEvent.event_type == "SIMULATED_EXIT").order_by(m.TradeEvent.id)):
+            reasons.setdefault(tid, []).append(str((payload or {}).get("reason", "")))
+    out = []
+    for t, ps in rows:
+        out.append({
+            "id": t.id, "trade_ref": t.trade_ref, "session_id": ps.id, "session_name": ps.name,
+            "session_kind": ps.kind, "instrument": ps.instrument, "timeframe": ps.timeframe,
+            "source": t.strategy_code, "signal_id": t.signal_id, "direction": t.direction,
+            "status": t.status, "quantity": t.quantity, "entry_time": t.entry_time,
+            "entry_price": t.entry_price, "initial_sl": t.initial_sl, "current_sl": t.current_sl,
+            "targets": t.targets, "exit_time": t.exit_time, "exit_price": t.exit_price,
+            "exit_reasons": reasons.get(t.id, []),
+            "realized_pnl": round(t.realized_pnl, 2), "unrealized_pnl": round(t.unrealized_pnl, 2),
+            "simulated": True})
+    closed = [r for r in out if r["status"] == "CLOSED"]
+    wins = [r for r in closed if r["realized_pnl"] > 0]
+    summary = {"trades": len(out), "open": len(out) - len(closed), "closed": len(closed),
+               "wins": len(wins), "losses": len(closed) - len(wins),
+               "win_rate": round(len(wins) / len(closed), 4) if closed else None,
+               "realized_pnl": round(sum(r["realized_pnl"] for r in out), 2),
+               "unrealized_pnl": round(sum(r["unrealized_pnl"] for r in out), 2)}
+    return {"summary": summary, "trades": out}
+
+
 @router.get("/sessions/{session_id}/events")
 def events(session_id: int, trade_ref: str | None = None, limit: int = Query(5000, le=50000),
            session=Depends(db), _: Principal = Depends(viewer)):

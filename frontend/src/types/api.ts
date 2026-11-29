@@ -9,7 +9,14 @@ export interface Mode { mode: "TEST" | "LIVE"; paused: boolean; real_money_execu
 export interface Readiness { ready: boolean; required_sessions: number; complete_sessions: number; warmup_required_bars: number; available_bars: number; reasons: string[]; }
 export interface SeriesStatus { instrument: Instrument; timeframe: Timeframe; candles: number; last_candle: string | null; complete_sessions_stored: number; age_minutes: number | null; live_ready: boolean; readiness: Readiness; }
 export interface MarketStatus { market_open: boolean; today_session: { open: string; close: string; kind: string } | null; series: SeriesStatus[]; }
-export interface KiteStatus { enabled: boolean; state: string; authenticated?: boolean; session_expired?: boolean; last_error?: string | null; }
+export interface KiteStatus { enabled: boolean; state: string; authenticated?: boolean; session_expired?: boolean; last_error?: string | null; last_catch_up?: { time: string; series: Record<string, { inserted?: number; still_missing?: number; error?: string }> } | null; }
+export interface TradeLogRow {
+  id: number; trade_ref: string | null; session_id: number; session_name: string; session_kind: "live" | "replay";
+  instrument: Instrument; timeframe: Timeframe; source: string; signal_id: number | null; direction: Direction; status: "OPEN" | "CLOSED";
+  quantity: number; entry_time: string | null; entry_price: number | null; initial_sl: number; current_sl: number; targets: number[];
+  exit_time: string | null; exit_price: number | null; exit_reasons: string[]; realized_pnl: number; unrealized_pnl: number; simulated: true;
+}
+export interface TradeLog { summary: { trades: number; open: number; closed: number; wins: number; losses: number; win_rate: number | null; realized_pnl: number; unrealized_pnl: number }; trades: TradeLogRow[]; }
 export interface Strategy { id: string; name: string; family: string; description: string; entry_rules: string; exit_rules: string; stop_logic: string; params: Record<string, number | boolean | string>; timeframes: Timeframe[]; requires_volume: boolean; requires_benchmark: boolean; warmup_bars: number; configs: { instrument: Instrument; timeframe: Timeframe; enabled: boolean; params: Record<string, unknown> }[]; }
 export interface Signal { id: number; instrument: Instrument; timeframe: Timeframe; source: string; time: string; action: "BUY" | "SELL" | "HOLD"; direction: Direction; decision: string; reference_price: number; initial_sl: number | null; targets: number[]; quality_score: number | null; quality_note: string; reasons: string[]; conflicts: string[]; evidence?: { kind: string; ref: string; direction: string; details: Record<string, unknown> }[]; }
 export interface PatternLine { name: string; points: { time: string; price: number }[]; }

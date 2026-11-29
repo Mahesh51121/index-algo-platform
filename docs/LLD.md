@@ -377,3 +377,10 @@ Blocked signals are logged as `SIGNAL_REJECTED` with the reason.
 - **What is drawn.** Only confirmed breakouts are drawn on Market analysis, because a detected pattern alone is not evidence. All detections, with lifecycle, are on the Patterns page.
 - **Confirmations.** Mode switch (`SWITCH TO LIVE`/`SWITCH TO TEST`), paper reset (`RESET PAPER`) and resume (`RESUME`) use `ConfirmDialog`, which enables its button only on the exact phrase; the backend checks the phrase again.
 - **Production serving.** nginx serves `dist/`, falls back to `index.html` for client routes, caches hashed assets for a year, proxies `/api` and `/ws` (with upgrade headers and a one-hour read timeout), and sends `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy` and a Content-Security-Policy on every response.
+
+## 15. Daily Kite login and catch-up (`services.KiteService`, `main.after_kite_connect`)
+
+- **Login state.** `begin_login()` adds `redirect_params=state%3D<random>` to the Kite login URL and keeps the state in memory for 10 minutes. Kite returns `redirect_params` to the redirect URL with the `request_token`. The unauthenticated callback exchanges the token only if `consume_state` finds a live, unused state; otherwise it shows the token so an operator who did start the login can paste it on Overview.
+- **Catch-up.** After a successful login, a background thread syncs the last 10 days for every (index, timeframe) that has Kite-sourced candles or a running or paused live paper session. Each series is independent; failures are recorded per series in `last_catch_up`. Gap recovery runs as part of each sync.
+- **Live restart.** If the stored mode is LIVE and a live paper session is running or paused, the pipeline is stopped and replaced, so the new stream uses the new access token. Candle builders start fresh; a bar in progress at the restart is partial and is never stored or traded, and history sync recovers it later.
+- **Access token.** Held in the backend process memory only. A backend restart needs a new Kite login.

@@ -212,11 +212,53 @@ class KiteService:
         if self.auth:
             out.update(self.auth.status())
             out["last_error"] = self.provider.last_error
+            out["last_catch_up"] = getattr(self, "last_catch_up", None)
         return out
 
     def login_url(self) -> str:
         self._require()
         return self.auth.login_url()
+
+    LOGIN_STATE_SECONDS = 600
+
+    def begin_login(self) -> str:
+        """Login URL carrying a one-time state that the callback must present.
+
+        Kite sends redirect_params back to the redirect URL with the request_token, so the
+        callback can tell a login started from this dashboard from any other."""
+        import secrets
+        import time
+        from urllib.parse import quote
+        self._require()
+        now = time.monotonic()
+        state = secrets.token_urlsafe(24)
+        with self.lock:
+            self._login_states = {k: v for k, v in getattr(self, "_login_states", {}).items()
+                                  if v > now}
+            self._login_states[state] = now + self.LOGIN_STATE_SECONDS
+        return f"{self.auth.login_url()}&redirect_params={quote(f'state={state}', safe='')}"
+
+    def consume_state(self, state: str | None) -> bool:
+        import time
+        if not state:
+            return False
+        with self.lock:
+            expiry = getattr(self, "_login_states", {}).pop(state, None)
+        return expiry is not None and expiry > time.monotonic()
+
+    def catch_up(self, pairs, days: int, actor: str) -> dict:
+        """Sync recent history for each (instrument, timeframe); failures are reported, not raised."""
+        out = {}
+        for instrument, timeframe in pairs:
+            key = f"{instrument}:{timeframe}"
+            try:
+                r = self.sync(Instrument(instrument), Timeframe(timeframe), days, actor)
+                out[key] = {"inserted": r.get("inserted", 0),
+                            "still_missing": len(r.get("recovery", {}).get("still_missing", []))}
+            except Exception as exc:  # one series failing must not stop the others
+                out[key] = {"error": f"{type(exc).__name__}: {exc}"[:200]}
+        self.last_catch_up = {"time": datetime.now(timezone.utc).isoformat(), "series": out}
+        return out
 
     def connect(self, request_token: str | None, actor: str) -> dict:
         self._require()

@@ -13,7 +13,11 @@ from app.core.exceptions import PlatformError
 from app.core.logging import configure_logging
 from app.core.mode_manager import ModeManager
 from app.data.calendar import default_calendar
-from app.database.repository import AnalysisRepository
+from sqlalchemy import select
+
+from app.core.enums import AppMode
+from app.database import models as m
+from app.database.repository import AnalysisRepository, Repository
 from app.database.session import make_session_factory, transaction
 from app.services import KiteService
 from app.strategies.registry import registry
@@ -71,5 +75,41 @@ def create_app(settings: Settings | None = None, session_factory=None) -> FastAP
                                           kite.provider.registry, kite.ticker_factory)
         app.state.live.start()
     app.state.start_live = start_live
+
+    def restart_live():
+        """Replace the pipeline so its stream uses the current Kite access token."""
+        with live_lock:
+            if app.state.live is not None:
+                app.state.live.stop()
+                app.state.live = None
+            _start_live()
+
+    def catch_up_pairs(s) -> list[tuple[str, str]]:
+        from sqlalchemy import select
+        pairs = {(r.instrument, r.timeframe) for r in s.scalars(select(m.PaperSession).where(
+            m.PaperSession.kind == "live", m.PaperSession.status.in_(("RUNNING", "PAUSED"))))}
+        rows = s.execute(select(m.InstrumentRow.symbol, m.HistoricalCandle.timeframe).join(
+            m.InstrumentRow, m.InstrumentRow.id == m.HistoricalCandle.instrument_id).where(
+            m.HistoricalCandle.source == "kite").distinct()).all()
+        return sorted(pairs | {(a, b) for a, b in rows})
+
+    def after_kite_connect(days: int = 10):
+        """After each Kite login: fill the history missed since the last run, then (in LIVE
+        mode, with live paper sessions) start or restart the live pipeline. Runs in the
+        background so the login returns at once."""
+        def run():
+            with transaction(app.state.session_factory) as s:
+                pairs = catch_up_pairs(s)
+                live_sessions = any(p for p in s.scalars(select(m.PaperSession).where(
+                    m.PaperSession.kind == "live",
+                    m.PaperSession.status.in_(("RUNNING", "PAUSED")))))
+                mode = ModeManager(Repository(s), settings).current()
+            app.state.kite.catch_up(pairs, days, "system:kite-login")
+            if mode == AppMode.LIVE and live_sessions:
+                restart_live()
+        t = threading.Thread(target=run, daemon=True, name="kite-after-connect")
+        t.start()
+        return t
+    app.state.after_kite_connect = after_kite_connect
     app.include_router(ws_router)
     return app

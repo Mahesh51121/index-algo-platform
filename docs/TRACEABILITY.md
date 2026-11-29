@@ -1,6 +1,6 @@
 # Requirements traceability matrix
 
-Status of every requirement in the master specification, as of build pass 3 (29 Nov 2026: phases 1–8).
+Status of every requirement in the master specification, as of build pass 4 (29 Nov 2026: phases 1–9).
 
 **Legend**
 
@@ -34,7 +34,7 @@ Test file names refer to `backend/tests/unit/` and `backend/tests/integration/`.
 | 1.16 | Live-market paper-trading engine | Done | `app/paper/`; replay equals the core simulation; restart equivalence |
 | 1.17 | Performance analytics | Done | `app/backtesting/metrics.py` (all 22 metrics) |
 | 1.18 | Reporting and visualisation | Done | Reports page (metrics, monthly table, pattern statistics, TEST vs paper, CSV/JSON export); equity, drawdown and trade replay charts |
-| 1.19 | Automated tests | Done | 310 backend tests (95 % line coverage), 16 frontend tests, browser end-to-end smoke test |
+| 1.19 | Automated tests | Done | 313 backend tests (95 % line coverage) including a two-morning LIVE acceptance test, 18 frontend tests, browser end-to-end smoke test |
 | 1.20 | Docker deployment | Partial | Backend and frontend Dockerfiles and compose written. Images not built in this sandbox (Docker Hub blocked); container commands and the nginx configuration verified natively. |
 | 1.21 | Complete documentation | Done | Backend and dashboard covered in HLD, LLD, API, user, install and developer guides |
 | 2.x | NIFTY 50 and BANKNIFTY; intraday and swing; 5m, 15m, 1h, 1d | Done | `Instrument` and `Timeframe` enums; all modules parameterised |
@@ -69,7 +69,7 @@ Test file names refer to `backend/tests/unit/` and `backend/tests/integration/`.
 
 | Req | Requirement | Status | Evidence / note |
 |---|---|---|---|
-| 5.1–3 | Authentication, API key, access-token handling | Done | `authentication.py` (official `login_url`, `generate_session`, expiry hook) |
+| 5.1–3 | Authentication, API key, access-token handling | Done | `authentication.py` (official `login_url`, `generate_session`, expiry hook); redirect callback with one-time state; catch-up and live restart after each login (`test_kite_service.py`, `test_acceptance.py`) |
 | 5.4–5 | Instrument-token mapping; NIFTY and BANKNIFTY identification | Done | Exact match on "NIFTY 50" / "NIFTY BANK" in the INDICES segment; tokens loaded at runtime, never hardcoded |
 | 5.6 | Historical candles | Done | Chunked to Kite's per-request day caps |
 | 5.7 | WebSocket streaming | Done | `market_stream.py` over the SDK's `KiteTicker`, full mode |
@@ -244,7 +244,7 @@ Test file names refer to `backend/tests/unit/` and `backend/tests/integration/`.
 
 | Req | Requirement | Status | Evidence / note |
 |---|---|---|---|
-| 18 | Eight pages | Done | Overview, Market analysis, Strategies, Patterns, Signals, Paper trading, Backtesting, Reports; screenshots reviewed at desktop and phone width |
+| 18 | Eight pages | Done (plus a ninth, Trade log) | Overview, Market analysis, Strategies, Patterns, Signals, Paper trading, Backtesting, Reports; screenshots reviewed at desktop and phone width |
 | 19 | Frontend architecture | Done | React Query (server state), Zustand (session, selection), TradingView Lightweight Charts (candles, overlays, panes, markers), Recharts (equity, drawdown, bars); typed API client; resumable WebSocket hook |
 
 ## 20–22. Structure, objects and time
@@ -310,9 +310,9 @@ Test file names refer to `backend/tests/unit/` and `backend/tests/integration/`.
 | 27 | Phases 1–6 | Done | Backend core |
 | 27 | Phase 7 | Done | Paper trading and live pipeline |
 | 27 | Phase 8 | Done | React dashboard |
-| 27 | Phase 9 | Not started | Final integration and acceptance |
+| 27 | Phase 9 | Done | `test_acceptance.py` (LIVE mode: Kite callback login, sync, worker backtest, live session, live candles → paper trades → trade log, next-morning re-login restarts the feed, no credential in any response); browser e2e; daily-run guide |
 | 30.1–2 | HLD and LLD | Done | `docs/` |
 | 30.3 | Architecture diagrams | Done | Mermaid diagrams in HLD |
 | 30.19–20 | REST and WebSocket documentation | Done | `docs/API.md`, `docs/WEBSOCKETS.md`, `docs/openapi.json` |
-| 30.25–27 | Installation, user and developer guides | Done | Backend and dashboard |
-| 30.28 | Final acceptance report | Partial | `docs/STATUS.md` covers this pass |
+| 30.25–27 | Installation, user and developer guides | Done | Backend and dashboard; `DAILY_RUN.md` for daily operation |
+| 30.28 | Final acceptance report | Done | `docs/STATUS.md` (pass 4) |

@@ -44,10 +44,13 @@ No endpoint returns Kite credentials or dashboard tokens; a test scans responses
 |---|---|---|
 | `GET /providers/status` | viewer | CSV and Kite status |
 | `GET /providers/kite/status` | viewer | `enabled, state, authenticated, session_expired, last_error` |
-| `GET /providers/kite/login-url` | operator | Kite login URL (contains only the public API key) |
-| `POST /providers/kite/connect` | operator | `{"request_token": "..."}` from the Kite redirect. Exchanged on the server; the token never reaches the browser. |
+| `GET /providers/kite/login-url` | operator | Kite login URL (contains only the public API key) with a one-time `state` in `redirect_params`, valid for 10 minutes |
+| `GET /providers/kite/callback?request_token&state` | none | The Kite app's redirect URL. Exchanges the token only when `state` matches one issued by `login-url` (one use). Returns a small HTML page; on success starts the catch-up below. |
+| `POST /providers/kite/connect` | operator | `{"request_token": "..."}`, pasted by hand. Exchanged on the server; the token never reaches the browser. Also starts the catch-up. |
 | `POST /providers/kite/disconnect` | operator | Drop the session |
 | `POST /providers/kite/sync` | operator | `{"instrument","timeframe","days"}`: fetch history into session memory and recover gaps |
+
+**After every Kite login** (callback or connect), a background task syncs the last 10 days for every index and timeframe that has Kite-sourced candles or a live paper session, then, in LIVE mode with a running or paused live session, restarts the live pipeline so its stream uses the new access token. The result appears as `last_catch_up` in `GET /providers/kite/status`.
 
 ## Strategies
 
@@ -174,6 +177,7 @@ curl -H "$OP" $API/backtests/$JOB
 | `GET /paper/positions?session_id` | viewer | Open positions: entry, quantity, initial SL, current SL, targets, unrealised P&L |
 | `GET /paper/trades?session_id&status&limit` | viewer | All paper trades, open and closed |
 | `GET /paper/sessions/{id}/events?trade_ref` | viewer | Trade-event timeline (entries, SL updates, targets, exits) |
+| `GET /paper/trade-log?kind&status&instrument&start&end&limit` | viewer | Every paper trade across sessions, newest first, with session name and kind, exit reasons and P&L, plus `summary` (counts, win rate, realised and unrealised P&L) for the filtered set. `kind` is `live` or `replay`; `status` is `OPEN` or `CLOSED`. Each trade carries `simulated: true`. |
 | `GET /paper/portfolio?session_id&snapshots` | viewer | Starting capital, cash, realised and unrealised P&L, equity, blocked margin, available balance, equity snapshots |
 | `POST /paper/reset` | operator | `{"confirmation":"RESET PAPER"}`: stops and archives every active session as RESET. Trades, events and audit history are kept. |
 | `GET /paper/live/status` | viewer | Live pipeline: stream state, data freshness, queue, counters |

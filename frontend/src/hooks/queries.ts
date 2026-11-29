@@ -55,3 +55,6 @@ export function useAction<TBody, TOut = unknown>(fn: (body: TBody) => Promise<TO
     onSuccess: () => invalidate.forEach((k) => qc.invalidateQueries({ queryKey: k })),
   });
 }
+
+export const useTradeLog = (query: Record<string, string | undefined>) =>
+  useQuery({ queryKey: ["trade-log", query], queryFn: () => api<T.TradeLog>("/paper/trade-log", { query }), refetchInterval: 30_000 });

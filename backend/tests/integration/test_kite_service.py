@@ -76,3 +76,45 @@ def test_stored_history_provider_and_worker_recovery(kite, db):
     assert Worker(db).recover() == 1
     with transaction(db) as s:
         assert s.get(m.BacktestRun, rid).status == "QUEUED"
+
+
+def test_login_callback_requires_dashboard_state_then_catches_up(kite, db):
+    from urllib.parse import parse_qs, unquote, urlparse
+
+    from fastapi.testclient import TestClient
+
+    from app.main import create_app
+    settings = Settings(_env_file=None, database_url=TEST_DB, kite_data_provider_enabled=True,
+                        kite_api_key="PUBKEY", kite_api_secret="SECRET-XYZ",
+                        api_viewer_token="v-1", api_operator_token="o-1")
+    app = create_app(settings, db)
+    app.state.kite = kite
+    with TestClient(app) as c:
+        # A login nobody started from the dashboard is not exchanged.
+        r = c.get("/api/v1/providers/kite/callback?request_token=REQ&status=success",
+                  follow_redirects=False)
+        assert r.status_code == 400 and kite.state != "connected"
+        assert c.get("/api/v1/providers/kite/login-url",
+                     headers={"Authorization": "Bearer v-1"}).status_code == 403
+        url = c.get("/api/v1/providers/kite/login-url",
+                    headers={"Authorization": "Bearer o-1"}).json()["login_url"]
+        state = parse_qs(unquote(parse_qs(urlparse(url).query)["redirect_params"][0]))["state"][0]
+        # Seed a Kite-sourced series so the catch-up knows what to refresh.
+        kite.connect("REQ", "t")
+        kite.sync("NIFTY", "15m", 3, "t")
+        kite.state = "configured"
+        r = c.get(f"/api/v1/providers/kite/callback?request_token=REQ&status=success&state={state}",
+                  follow_redirects=False)
+        assert r.status_code == 200 and "Connected to Kite" in r.text
+        assert kite.state == "connected"
+        # The one-time state cannot be replayed.
+        r = c.get(f"/api/v1/providers/kite/callback?request_token=REQ&state={state}",
+                  follow_redirects=False)
+        assert r.status_code == 400
+        assert "cancelled" in c.get("/api/v1/providers/kite/callback?status=cancelled").text
+        t = app.state.after_kite_connect()
+        t.join(30)
+        catch = kite.status()["last_catch_up"]
+        assert "NIFTY:15m" in catch["series"] and "error" not in catch["series"]["NIFTY:15m"]
+        assert app.state.live is None  # TEST mode: the live pipeline is not started
+        assert "ACCESS-TOKEN-999" not in r.text

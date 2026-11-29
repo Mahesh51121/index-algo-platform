@@ -318,9 +318,10 @@ def test_validation_job_splits_and_rolling(loaded):
     if report["selection"]["selected"] is not None:
         assert report["status"] in ("complete",) and report["test"]["params_hash"]
     # A validation run cannot seed a paper session: it has no single tested configuration.
-    r = c.post("/api/v1/paper/sessions", headers=h(), json={"name": "x", "kind": "replay",
-                                                           "from_backtest": job})
-    assert r.status_code == 409
+    r = c.post("/api/v1/paper/sessions", headers=h(), json={
+        "name": "x", "kind": "replay", "from_backtest": job,
+        "replay_start": "2026-10-01T00:00:00+05:30", "replay_end": "2026-11-27T23:00:00+05:30"})
+    assert r.status_code == 409 and "validation run" in r.json()["detail"]
 
     job2 = c.post("/api/v1/backtests/validation", headers=h(), json={
         "base": base, "validation": {"method": "rolling", "grid": {"STR-01": {"fast": [5, 9]}},
@@ -331,3 +332,29 @@ def test_validation_job_splits_and_rolling(loaded):
     assert wf["method"] == "rolling" and wf["folds"]
     for f in wf["folds"]:
         assert f["train"]["end"] < f["test"]["start"]
+
+
+def test_trade_log_lists_trades_across_sessions(loaded):
+    c = loaded
+    r = c.post("/api/v1/backtests", headers=h(), json={"instrument": "NIFTY", "timeframe": "15m",
+                                                       "per_source_breakdown": False})
+    job = r.json()["job_id"]
+    Worker(c.factory).process_one()
+    sid = c.post("/api/v1/paper/sessions", headers=h(), json={
+        "name": "log", "kind": "replay", "from_backtest": job,
+        "replay_start": "2026-10-01T00:00:00+05:30", "replay_end": "2026-11-27T23:00:00+05:30"}).json()["id"]
+    for _ in range(40):
+        if not Worker(c.factory).process_one():
+            break
+    log = c.get("/api/v1/paper/trade-log", headers=h(VIEW)).json()
+    assert log["summary"]["trades"] == len(log["trades"]) > 0
+    t = log["trades"][0]
+    assert t["session_id"] == sid and t["session_name"] == "log" and t["simulated"] is True
+    closed = [x for x in log["trades"] if x["status"] == "CLOSED"]
+    assert all(x["exit_reasons"] for x in closed)
+    assert log["summary"]["realized_pnl"] == round(sum(x["realized_pnl"] for x in log["trades"]), 2)
+    times = [x["entry_time"] for x in log["trades"]]
+    assert times == sorted(times, reverse=True)
+    only_live = c.get("/api/v1/paper/trade-log?kind=live", headers=h(VIEW)).json()
+    assert only_live["trades"] == [] and only_live["summary"]["win_rate"] is None
+    assert c.get("/api/v1/paper/trade-log?status=BAD", headers=h(VIEW)).status_code == 422

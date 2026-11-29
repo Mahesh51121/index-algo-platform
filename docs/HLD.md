@@ -170,11 +170,13 @@ For each completed candle `t`, every component reads only bars `≤ t`. This is 
 | Strategies | Rules, parameters, versioned configuration, latest signal and backtest performance | `/strategies*` |
 | Patterns | Catalogue, detections with lifecycle and evidence, a chart of one detection, statistics | `/patterns*` |
 | Signals | Combined and individual signals with entry reference, initial and trailing SL, targets, R:R, quality, reasons and evidence | `/signals*`, `/paper/positions` |
+| Trade log | Every paper trade across sessions with exit reasons and totals; CSV export | `/paper/trade-log` |
 | Paper trading | Sessions, controls (pause, resume, stop, reset with typed confirmation), portfolio, positions, trades, event timeline | `/paper/*`, `/ws/v1/paper` |
 | Backtesting | Configuration form, run queue with live progress, metrics, equity and drawdown, trades and replay; parameter validation | `/backtests*`, `/ws/v1/backtests/{id}` |
 | Reports | Metrics, monthly table, per-source breakdown, pattern statistics, TEST vs paper, CSV and JSON export | `/backtests/*`, `/patterns/statistics`, `/reports/test-vs-paper` |
 
 - **State.** React Query holds server data and refetches on WebSocket events; Zustand holds the session token, role and selected index and timeframe.
+- **Kite login.** The Kite app's redirect URL points at `/api/v1/providers/kite/callback`. The login URL handed to an operator carries a one-time state, and the callback exchanges a request token only with a matching state. After each login the backend fills missed history and restarts the live feed.
 - **Token.** The dashboard token is typed in at sign-in and kept in memory only, never in browser storage. Kite credentials never reach the browser.
 - **Roles.** Viewers see everything but every action button is disabled; the backend enforces the same rule.
 

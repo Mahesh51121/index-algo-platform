@@ -85,14 +85,14 @@ The tests need a **disposable** PostgreSQL database. They drop and recreate its 
 ```bash
 createdb algo_test
 export TEST_DATABASE_URL=postgresql+psycopg://USER:PASS@localhost:5432/algo_test
-pytest --cov=app          # 310 tests; about 2.5 minutes
+pytest --cov=app          # 313 tests; about 7 minutes
 ```
 
 Frontend:
 
 ```bash
 cd frontend
-npm test                  # 16 component and hook tests (vitest, React Testing Library)
+npm test                  # 18 component and hook tests (vitest, React Testing Library)
 npm run typecheck
 # Browser end-to-end check against a running stack with stored NIFTY 15m candles:
 pip install playwright && playwright install chromium
@@ -103,9 +103,11 @@ Without `TEST_DATABASE_URL`, the database tests are skipped and the rest still r
 
 ## Connecting Zerodha Kite (market data only)
 
-1. In `.env`, set `KITE_DATA_PROVIDER_ENABLED=true`, `KITE_API_KEY` and `KITE_API_SECRET`, then restart the backend.
-2. `GET /api/v1/providers/kite/login-url`, open it, and log in to Kite.
-3. Kite redirects to your app's redirect URL with `request_token=…`. Send it to `POST /api/v1/providers/kite/connect` with `{"request_token":"…"}`. The exchange happens on the server, and the access token stays there.
+Step-by-step instructions for a personal computer, including the daily routine, are in [`DAILY_RUN.md`](DAILY_RUN.md). In short:
+
+1. In `.env`, set `KITE_DATA_PROVIDER_ENABLED=true`, `KITE_API_KEY` and `KITE_API_SECRET`, then restart the backend. In the Kite developer console, set the app's redirect URL to `http://127.0.0.1:8080/api/v1/providers/kite/callback`.
+2. On the dashboard, **Overview → Zerodha Kite → Log in to Kite**, and log in in the tab that opens.
+3. Kite redirects to the callback with `request_token=…` and the one-time state. The backend exchanges it, and the access token stays there. (Without the dashboard: `GET /api/v1/providers/kite/login-url`, log in, then `POST /api/v1/providers/kite/connect` with `{"request_token":"…"}`.)
 4. Fill session memory: `POST /api/v1/providers/kite/sync` with `{"instrument":"NIFTY","timeframe":"15m","days":60}`. Repeat for each instrument and timeframe you use.
 5. `GET /api/v1/market/status` should show `live_ready: true`. That means 14 complete sessions plus enough warm-up bars.
 6. To paper trade live: switch to LIVE mode and create a `kind: "live"` paper session (see the user guide). The live pipeline runs inside the backend process, which holds the Kite session. Run **one** backend instance; multiple API workers would each open their own Kite stream.

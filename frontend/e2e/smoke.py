@@ -12,7 +12,7 @@ from playwright.async_api import async_playwright
 
 URL = os.environ.get("DASHBOARD_URL", "http://localhost:8080")
 TOKEN = os.environ["OPERATOR_TOKEN"]
-PAGES = ["/", "/market", "/strategies", "/patterns", "/signals", "/paper", "/backtesting", "/reports"]
+PAGES = ["/", "/market", "/strategies", "/patterns", "/signals", "/paper", "/trades", "/backtesting", "/reports"]
 
 
 async def main() -> int:

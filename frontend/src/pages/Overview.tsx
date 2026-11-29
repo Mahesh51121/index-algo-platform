@@ -134,9 +134,9 @@ function DataSources() {
               <button className="btn quiet" disabled={!operator} onClick={() => go(async () => {
                 const r = await api<{ login_url: string }>("/providers/kite/login-url");
                 window.open(r.login_url, "_blank", "noopener");
-                return "Log in to Kite in the new tab, then paste the request_token from the redirect address below.";
-              })}>Open Kite login</button>
-              <label className="field">request_token<input value={token} onChange={(e) => setToken(e.target.value)} /></label>
+                return "Log in to Kite in the new tab. When it says \u201cConnected to Kite\u201d, close it; this page updates by itself.";
+              })}>Log in to Kite</button>
+              <label className="field">Or paste a request_token<input value={token} onChange={(e) => setToken(e.target.value)} /></label>
               <button className="btn" disabled={!operator || !token} onClick={() => go(async () => {
                 await api("/providers/kite/connect", { method: "POST", body: { request_token: token } });
                 setToken("");
@@ -144,6 +144,16 @@ function DataSources() {
               })}>Connect</button>
               <button className="btn quiet" disabled={!operator} onClick={() => go(async () => { await api("/providers/kite/disconnect", { method: "POST" }); return "Disconnected."; })}>Disconnect</button>
             </div>
+            <p className="muted" style={{ fontSize: 12 }}>
+              Redirect URL to set in your Kite developer app: <code>{`${window.location.origin}/api/v1/providers/kite/callback`}</code>.
+              Kite sessions end every morning, so log in once each trading day.
+            </p>
+            {kite.data?.last_catch_up && (
+              <p className="muted" style={{ fontSize: 12 }}>
+                After the last login ({fmtDateTime(kite.data.last_catch_up.time)}), missed history was fetched for{" "}
+                {Object.entries(kite.data.last_catch_up.series).map(([k, v]) => v.error ? `${k.replace(":", " ")} (failed: ${v.error})` : `${k.replace(":", " ")} (${v.inserted} new)`).join(", ") || "no series yet"}.
+              </p>
+            )}
             <div className="toolbar">
               <label className="field">Index<select value={inst} onChange={(e) => setInst(e.target.value as Instrument)}>{INSTRUMENTS.map((i) => <option key={i}>{i}</option>)}</select></label>
               <label className="field">Timeframe<select value={tf} onChange={(e) => setTf(e.target.value as Timeframe)}>{TIMEFRAMES.map((t) => <option key={t}>{t}</option>)}</select></label>

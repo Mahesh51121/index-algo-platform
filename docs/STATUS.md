@@ -1,8 +1,15 @@
-# Implementation status and acceptance report — pass 3
+# Implementation status and acceptance report — pass 4
 
 **Date:** 29 November 2026.
 
-**Scope:** development phases 1–8: the complete backend, paper trading (replay and live), and the React dashboard.
+**Scope:** all nine development phases: the backend, paper trading (replay and live), the React dashboard, and final integration and acceptance.
+
+Pass 4 (phase 9) added:
+
+- **daily operation:** the Kite app's redirect URL now lands on `/api/v1/providers/kite/callback`, protected by a one-time state issued to an operator, so the morning login is one button. Each login then fills missed history and, in LIVE mode, restarts the live feed with the new token;
+- a **Trade log** page and `GET /paper/trade-log`: every paper trade across sessions with exit reasons and totals, with CSV export;
+- `docs/DAILY_RUN.md`: setting it up on your computer, Kite credentials in `.env`, the daily routine and troubleshooting;
+- an acceptance test covering two live paper-trading mornings through the real application. It found that the live feed was not restarted after a re-login because of a wrong session-status filter, which is now fixed.
 
 Pass 3 added:
 
@@ -17,10 +24,10 @@ Pass 3 added:
 ## Test results
 
 ```
-backend   310 passed in about 2.5 minutes  (pytest 9.1.1, Python 3.13, PostgreSQL 16.15)
+backend   313 passed in about 7 minutes    (pytest 9.1.1, Python 3.13, PostgreSQL 16.15)
           line coverage 95 %               (pytest-cov over backend/app)
           ruff: all checks passed          (E, F, W, B rule sets)
-frontend  16 passed                        (vitest 3, React Testing Library, jsdom)
+frontend  18 passed                        (vitest 3, React Testing Library, jsdom)
           tsc --noEmit clean; production build 3.6 s
 e2e       passed                           (Chromium via Playwright against uvicorn + worker + PostgreSQL + nginx config)
 ```
@@ -34,6 +41,7 @@ e2e       passed                           (Chromium via Playwright against uvic
 | `Signals.test.tsx` | 2 | Levels, R:R and the linked paper trade's trailing stop in the table; explanation, quality disclaimer and evidence on selection; empty state |
 | `api.test.ts` | 2 | Query building; 401 signs out and surfaces the server's message |
 | `Backtesting.test.ts` | 1 | Parameter-grid parsing |
+| `TradeLog.test.tsx` | 2 | Trades across sessions with exit reasons, open-trade P&L marked unrealised, totals, filters sent to the API; empty state |
 
 `frontend/e2e/smoke.py` signs in, queues a backtest from the form, waits for the worker's completion to arrive over `/ws/v1/backtests/{id}` and render, checks that the token is in neither browser storage nor any WebSocket URL, and opens all eight pages checking for API errors.
 
@@ -134,7 +142,7 @@ The container commands were run as separate processes against PostgreSQL 16:
 | NIFTY historical data imports | ✅ |
 | BANKNIFTY historical data imports | ✅ |
 | CSV validation works | ✅ |
-| Kite market-data integration works when configured and authorised | ⚠️ Implemented with the official SDK and tested with fakes. Not run against the live Kite service (no credentials here). |
+| Kite market-data integration works when configured and authorised | ⚠️ Implemented with the official SDK; two live mornings exercised end to end with fakes at the SDK boundary. Not run against the live Kite service (no credentials here; api.kite.trade is unreachable from this environment). |
 | Live candle building works | ✅ (unit and adapter level) |
 | Historical session memory works | ✅ |
 | At least 14 completed trading sessions retained | ✅ |
@@ -175,9 +183,19 @@ The container commands were run as separate processes against PostgreSQL 16:
 
 | Feature | Reason / plan |
 |---|---|
-| Phase 9: final integration and acceptance | Next pass |
 | Live paper trading against the real Kite feed | Built and tested with a fake ticker; needs your Kite credentials, run on your machine (this environment cannot reach api.kite.trade) |
 | Building the Docker images | Docker Hub is blocked here. Both Dockerfiles, the compose file and the nginx configuration were checked natively instead |
+
+## Real-money execution (not built)
+
+The specification forbids real-money orders, and this build has none. You have said you want the bot to place real orders after a week of live paper trading. If you decide to go ahead, it is a separate project, because it changes what a bug costs. It would need at least:
+
+1. **A deliberate specification change.** This means removing the three safeguards on purpose: the read-only Kite wrapper, the `BROKER_ORDER_EXECUTION_ENABLED` startup refusal, and the static test that fails on any order call.
+2. **Zerodha and exchange rules for retail algos.** API order placement needs a static public IP registered on the Kite developer account, and the IP can be changed once a week. Self-built algos are allowed up to 10 orders per second per exchange segment without exchange registration; above that, they must be registered. Orders carry an algo identifier. (Sources below.)
+3. **Instrument mapping.** The analysis runs on the NIFTY and BANKNIFTY indices, which cannot be traded. Orders would go to the near-month futures (or options), with contract selection, rollover, lot sizes and the futures basis handled.
+4. **Order lifecycle.** This covers placing, modifying and cancelling orders, and handling rejections and partial fills. Stop orders must be placed at the exchange, so a protective stop survives the bot or the network failing. Positions must be reconciled with Zerodha's order book and positions on every start.
+5. **Hard limits outside the strategy.** These are a maximum position size, a daily loss cut-off that flattens and stops, and a kill switch on the dashboard.
+6. **A staged rollout.** Start with one lot and require manual approval of each order at first, then move to automatic.
 
 ## Known limitations
 
@@ -208,3 +226,5 @@ The container commands were run as separate processes against PostgreSQL 16:
 - Kite per-request day caps (staff answer): https://kite.trade/forum/discussion/3105/historical-api-frequency-and-limit-on-number-of-candles-fetched
 - Index volume is zero on Kite: https://kite.trade/forum/discussion/15587/historical-data-does-not-return-volume
 - Brokerage and statutory charges: https://zerodha.com/charges/
+- Static IP for API order placement: https://support.zerodha.com/category/trading-and-markets/general-kite/kite-api/articles/static-ip
+- NSE retail algo framework (order-rate threshold, registration, algo IDs): https://zerodha.com/z-connect/general/a-comprehensive-overview-of-nses-circular-on-the-new-retail-algo-trading-framework

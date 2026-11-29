@@ -5,6 +5,7 @@ import { Backtesting } from "../pages/Backtesting";
 import { Login } from "../pages/Login";
 import { Market } from "../pages/Market";
 import { Overview } from "../pages/Overview";
+import { TradeLog } from "../pages/TradeLog";
 import { Paper } from "../pages/Paper";
 import { Patterns } from "../pages/Patterns";
 import { Reports } from "../pages/Reports";
@@ -19,6 +20,7 @@ export const PAGES = [
   { path: "/patterns", label: "Patterns", element: <Patterns /> },
   { path: "/signals", label: "Signals", element: <Signals /> },
   { path: "/paper", label: "Paper trading", element: <Paper /> },
+  { path: "/trades", label: "Trade log", element: <TradeLog /> },
   { path: "/backtesting", label: "Backtesting", element: <Backtesting /> },
   { path: "/reports", label: "Reports", element: <Reports /> },
 ];
