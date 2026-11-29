@@ -79,6 +79,23 @@ def _signals(s, after):
         r.signal_time)) for r, sym in rows]
 
 
+def _paper(s, after):
+    rows = s.execute(select(m.TradeEvent, m.PaperTradeRow.paper_session_id,
+                            m.PaperSession.instrument, m.PaperSession.timeframe)
+                     .join(m.PaperTradeRow, m.PaperTradeRow.id == m.TradeEvent.paper_trade_id)
+                     .join(m.PaperSession, m.PaperSession.id == m.PaperTradeRow.paper_session_id)
+                     .where(m.TradeEvent.id > after).order_by(m.TradeEvent.id).limit(500)).all()
+    return [(e.id, envelope(e.event_type, e.id, {"session_id": sid, "trade_ref": e.trade_ref,
+                                                 **e.payload}, inst, tf, e.event_time))
+            for e, sid, inst, tf in rows]
+
+
+@router.websocket("/ws/v1/paper")
+async def paper_stream(ws: WebSocket, after: int = 0):
+    if await _authenticate(ws):
+        await _stream(ws, _paper, after)
+
+
 @router.websocket("/ws/v1/market")
 async def market_stream(ws: WebSocket, after: int = 0):
     if await _authenticate(ws):

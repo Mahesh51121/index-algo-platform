@@ -1,6 +1,6 @@
 # User guide
 
-This guide covers what you can do in this release (backend phases 1–6) through the API. The dashboard pages arrive in Phase 8 and will call the same endpoints.
+This guide covers what you can do in this release (backend phases 1–7) through the API. The dashboard pages arrive in Phase 8 and will call the same endpoints.
 
 > This is a research and simulation tool. It never places real orders, and nothing it shows is investment advice. A quality score measures how well a setup matches the configured rules; it is not a probability of profit.
 
@@ -132,3 +132,53 @@ curl -H "$VIEW" $API/system/audit
 - **LIVE** means live market data with simulated (paper) trades. It can be selected only when the Kite configuration is complete.
 - **Every switch is audited,** including refused attempts.
 - **The audit history cannot be edited or deleted,** even through the database.
+
+## 8. Paper trading
+
+### Replay a tested configuration over history (TEST mode)
+
+```bash
+curl -H "$OP" -H 'Content-Type: application/json' -d '{
+  "name":"Oct-Nov replay","kind":"replay","from_backtest":"<job_id>",
+  "replay_start":"2026-10-01T00:00:00+05:30","replay_end":"2026-11-27T23:00:00+05:30"}' \
+  $API/paper/sessions
+```
+
+The worker replays the stored candles one at a time, using the same rules as the backtest. Follow along with:
+
+```bash
+curl -H "$VIEW" $API/paper/sessions/<id>          # status, portfolio, reconciliation
+curl -H "$VIEW" "$API/paper/positions?session_id=<id>"
+curl -H "$VIEW" "$API/paper/trades?session_id=<id>"
+curl -H "$VIEW" "$API/paper/sessions/<id>/events"
+curl -H "$VIEW" "$API/reports/test-vs-paper?session_id=<id>"
+```
+
+### Live paper trading (LIVE mode)
+
+1. Connect Kite and sync at least 30 days of history for the index and timeframe (see `INSTALL.md`).
+2. Switch the mode: `{"mode":"LIVE","confirmation":"SWITCH TO LIVE"}`.
+3. Start the session:
+
+   ```bash
+   curl -H "$OP" -H 'Content-Type: application/json' \
+        -d '{"name":"live NIFTY 15m","kind":"live","from_backtest":"<job_id>"}' $API/paper/sessions
+   ```
+
+The backend then streams Kite ticks and builds candles. On every completed candle it runs the analysis and, when the configured conditions are met, opens, manages and closes **simulated** positions. Watch `/ws/v1/paper` or poll the endpoints above.
+
+### Controls
+
+| Action | Request | Effect |
+|---|---|---|
+| Pause | `POST /paper/sessions/<id>/pause` | No new entries. Open positions keep their stops, targets, trailing and square-off. |
+| Resume | `POST /paper/sessions/<id>/resume` | Entries allowed again |
+| Stop | `POST /paper/sessions/<id>/stop` | Closes open positions at the last close and ends the session |
+| Reset | `POST /paper/reset` with `{"confirmation":"RESET PAPER"}` | Stops and archives every active session. Nothing is deleted, and the audit history stays intact. |
+
+### Safeguards
+
+- No new entries until 14 complete trading sessions and enough indicator warm-up are stored. The rejected signals are listed with the reason.
+- One signal can create at most one position, even if candles or ticks are re-sent after a reconnection.
+- Partial or incomplete live candles are never traded.
+- Intraday positions are always flat at the session end.

@@ -137,6 +137,31 @@ JOB=$(curl -s -H "$OP" -H 'Content-Type: application/json' \
 curl -H "$OP" $API/backtests/$JOB
 ```
 
-## Paper trading (Phase 7, not yet available)
+## Paper trading
 
-`POST /paper/sessions`, `GET /paper/sessions`, `POST /paper/sessions/{id}/pause|resume|stop`, `GET /paper/positions|trades|portfolio` and `POST /paper/reset` (explicit confirmation; audit history kept).
+| Method & path | Role | Purpose |
+|---|---|---|
+| `POST /paper/sessions` | operator | Start a session (body below). Replay sessions run on the worker; live sessions need LIVE mode and a connected Kite session. |
+| `GET /paper/sessions?limit` | viewer | Sessions with status and portfolio |
+| `GET /paper/sessions/{id}` | viewer | One session with its configuration and a reconciliation report (engine state vs database) |
+| `POST /paper/sessions/{id}/pause` | operator | No new entries; open positions are still managed (stops, targets, trailing, square-off) |
+| `POST /paper/sessions/{id}/resume` | operator | Resume entries |
+| `POST /paper/sessions/{id}/stop` | operator | Close open positions at the last processed close and end the session |
+| `GET /paper/positions?session_id` | viewer | Open positions: entry, quantity, initial SL, current SL, targets, unrealised P&L |
+| `GET /paper/trades?session_id&status&limit` | viewer | All paper trades, open and closed |
+| `GET /paper/sessions/{id}/events?trade_ref` | viewer | Trade-event timeline (entries, SL updates, targets, exits) |
+| `GET /paper/portfolio?session_id&snapshots` | viewer | Starting capital, cash, realised and unrealised P&L, equity, blocked margin, available balance, equity snapshots |
+| `POST /paper/reset` | operator | `{"confirmation":"RESET PAPER"}`: stops and archives every active session as RESET. Trades, events and audit history are kept. |
+| `GET /paper/live/status` | viewer | Live pipeline: stream state, data freshness, queue, counters |
+| `GET /reports/test-vs-paper?session_id` | viewer | Paper metrics next to the metrics of the backtest it came from (or one with the same configuration hash) |
+
+Session body:
+
+```json
+{"name": "Nov ORB", "kind": "replay", "from_backtest": "<job_id>",
+ "replay_start": "2026-10-01T00:00:00+05:30", "replay_end": "2026-11-27T23:00:00+05:30"}
+```
+
+- Pass `config` (a BacktestConfig) instead of `from_backtest` to use a configuration directly. `from_backtest` loads the exact tested, hashed configuration.
+- `kind: "replay"` runs only in TEST mode; `kind: "live"` runs only in LIVE mode.
+- Entries are blocked, with a logged reason, until 14 complete sessions and enough warm-up history exist before the candle being processed.

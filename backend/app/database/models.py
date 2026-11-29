@@ -154,12 +154,25 @@ class CandlestickDetection(_Id, Base):
 
 class PaperSession(_Id, Base):
     __tablename__ = "paper_sessions"
+    name: Mapped[str] = mapped_column(String(80), default="")
+    kind: Mapped[str] = mapped_column(String(8), default="live")  # live | replay
     mode: Mapped[str] = mapped_column(String(4))
     status: Mapped[str] = mapped_column(String(12))
+    instrument: Mapped[str] = mapped_column(String(20), default="NIFTY")
+    timeframe: Mapped[str] = mapped_column(String(4), default="15m")
     starting_capital: Mapped[float] = mapped_column(Float)
     config: Mapped[dict]
+    config_hash: Mapped[str] = mapped_column(String(64), default="")
+    source_backtest: Mapped[str | None] = mapped_column(String(36))
+    replay_start: Mapped[datetime | None]
+    replay_end: Mapped[datetime | None]
+    origin: Mapped[datetime | None]          # first candle of the frame the engine indexes
+    last_bar_time: Mapped[datetime | None]   # last completed candle processed
+    state: Mapped[dict] = mapped_column(default=dict)
+    error: Mapped[str | None] = mapped_column(Text)
     started_at: Mapped[datetime | None]
     stopped_at: Mapped[datetime | None]
+    __table_args__ = (Index("ix_paper_session_status", "status", "kind"),)
 
 
 class SignalRow(_Id, Base):
@@ -196,6 +209,7 @@ class PaperTradeRow(_Id, Base):
     instrument_id: Mapped[int] = _fk("instruments.id")
     signal_id: Mapped[int | None] = _fk("signals.id")
     entry_key: Mapped[str] = mapped_column(String(160))
+    trade_ref: Mapped[str | None] = mapped_column(String(20))
     strategy_code: Mapped[str] = mapped_column(String(20))
     direction: Mapped[str] = mapped_column(String(8))
     status: Mapped[str] = mapped_column(String(10))

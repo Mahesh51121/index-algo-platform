@@ -37,7 +37,7 @@ flowchart LR
   subgraph Simulation
     RISK[risk/]
     BT[backtesting/]
-    PAPER["paper/ (Phase 7)"]
+    PAPER[paper/ engine]
   end
   DB[(PostgreSQL 16)]
   API[FastAPI REST + WebSockets]
@@ -88,6 +88,7 @@ flowchart TB
 
 - **The API never runs a backtest.** `POST /backtests` writes a QUEUED row and returns a job id. The worker claims jobs with `SELECT … FOR UPDATE SKIP LOCKED`, so several workers can run safely. Progress is written to the run row and streamed over `/ws/v1/backtests/{id}`.
 - **Safe shutdown.** On SIGTERM the worker finishes its current job and exits; compose allows 10 minutes. Jobs left RUNNING by a crash are re-queued when the worker starts.
+- **Live pipeline in the API process.** It runs inside the API process because that process holds the Kite session: Kite WebSocket → candle builders → queue → storage → live paper sessions. Replay paper sessions run on the worker.
 - **PostgreSQL is the only durable store.** Redis is optional and holds nothing that must survive.
 
 ## 4. Operating modes
@@ -96,7 +97,7 @@ flowchart TB
 |---|---|---|
 | Data | Stored history (CSV or Kite history) | Kite WebSocket, plus history for warm-up |
 | Analysis | Same code | Same code, run when each candle completes |
-| Trades | Backtest simulation | Paper simulation (Phase 7) |
+| Trades | Backtest simulation; paper replay of stored history | Live paper simulation |
 | Real orders | Never | Never |
 
 - **Mutually exclusive.** The modes are validated by the settings model.

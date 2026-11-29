@@ -37,6 +37,6 @@ Every message has the same shape:
 | `/ws/v1/market?after=` | Market and data events: `DATA_RECEIVED`, `CANDLE_VALIDATED`, `CANDLE_REJECTED`, `DATA_GAP_DETECTED`, `SESSION_MEMORY_UPDATED`, `INDICATOR_CALCULATED`, `PATTERN_DETECTED`, `PATTERN_CONFIRMED`, `PATTERN_INVALIDATED` | `source`, `status` and event metadata |
 | `/ws/v1/signals?after=` | `SIGNAL` for every stored signal, aggregate and individual | `id, source, action, direction, decision, reference_price, quality_score, reasons` |
 | `/ws/v1/backtests/{job_id}` | `BACKTEST_PROGRESS` on every status or progress change; closes after COMPLETED or FAILED; `NOT_FOUND` with code 4404 for an unknown job | `job_id, status, progress, error` |
-| `/ws/v1/paper` | Phase 7 | |
+| `/ws/v1/paper?after=` | Paper trade events: `SIMULATED_ENTRY`, `SL_UPDATED`, `TARGET_REACHED`, `SIMULATED_EXIT` (partial exits carry `partial: true`) | `session_id, trade_ref` and the event details (prices, quantities, reasons) |
 
 Delivery comes from the database, polled every second. That way updates written by the worker process reach the dashboard without a separate message broker.

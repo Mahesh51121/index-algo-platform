@@ -1,14 +1,21 @@
-# Implementation status and acceptance report — pass 1
+# Implementation status and acceptance report — pass 2
 
-**Date:** 29 November 2026. **Scope:** development phases 1–6 (the complete backend core), plus persistence, the REST and WebSocket API, the background worker, deployment files and documentation.
+**Date:** 29 November 2026.
 
-**Next:** phase 7 (live paper trading), phase 8 (React dashboard) and phase 9 (final integration and acceptance). Nothing in those phases is presented as done here.
+**Scope:** development phases 1–7. That is the complete backend, plus paper trading:
+
+- replay sessions over stored history (TEST mode);
+- the live pipeline and live paper sessions (LIVE mode);
+- the paper API and WebSocket stream;
+- a TEST-vs-paper report.
+
+**Next:** phase 8 (React dashboard) and phase 9 (final integration and acceptance).
 
 ## Test results
 
 ```
-299 passed in about 2.5 minutes   (pytest 9.1.1, Python 3.13, PostgreSQL 16.15)
-line coverage 96 %                (pytest-cov over backend/app)
+309 passed in about 4 minutes   (pytest 9.1.1, Python 3.13, PostgreSQL 16.15)
+line coverage 95 %                (pytest-cov over backend/app)
 ruff: all checks passed           (E, F, W, B rule sets)
 ```
 
@@ -24,10 +31,11 @@ ruff: all checks passed           (E, F, W, B rule sets)
 | `test_candlesticks.py` | 28 | All 12 patterns; reflected twins; trend context; near misses; thresholds; causality |
 | `test_aggregator.py` | 15 | The specification's own example; conflict; correlated strategies counted once; trigger and window; filters; full-pipeline causality |
 | `test_risk.py` | 18 | Spec SL formula; every SL and trailing method; invalid SL rejection; never-loosen property over 300 random paths; sizing; charges |
-| `test_backtest.py` | 20 | Next-bar entries; duplicate signals; gap-invalidated SL; exact overnight-gap P&L; intraday square-off; ambiguous bars and lower-timeframe resolution; entry methods; metrics by hand; reproducibility; no look-ahead |
+| `test_backtest.py` | 21 | Next-bar entries; duplicate signals; gap-invalidated SL; exact overnight-gap P&L; intraday square-off; ambiguous bars and lower-timeframe resolution; entry methods; metrics by hand; reproducibility; no look-ahead |
 | `test_walk_forward.py` | 5 | Coverage reporting, unavailable splits, test-data tampering leaves the selection unchanged, robustness verdict, chronological folds |
 | `test_database.py` | 9 | Migration round-trip and drift check (22 tables), append-only audit, dedupe and revision conflicts, restart persistence, gap recovery, mode audit |
-| `test_api.py` | 10 | Auth roles, mode switch, secret scan, import, market endpoints, patterns and signals pipeline (idempotent), strategy versions, queue → worker → results → WebSocket, failure recording, WebSocket auth and resume |
+| `test_api.py` | 11 | Auth roles, mode switch, secret scan, import, market endpoints, patterns and signals pipeline (idempotent), strategy versions, queue → worker → results → WebSocket, failure recording, WebSocket auth and resume |
+| `test_paper.py` | 8 | Replay equals the core simulation trade for trade; restart every 137 candles equals one run; pause blocks entries but keeps managing positions; stop; 14-session gate; reset keeps history; live pipeline with re-sent candles and events (mandatory test 7); failed batch rolls back cleanly; chunk boundary on a short session |
 | `test_kite_service.py` | 2 | Login → connect → sync → expiry → disconnect with the SDK network layer faked; worker crash recovery |
 
 ### Mandatory correctness tests (spec section 23)
@@ -40,7 +48,7 @@ ruff: all checks passed           (E, F, W, B rule sets)
 | 4 | No entry from an incomplete candle | Pass (builder, ingestion, next-bar fills) |
 | 5 | No entry with invalid initial SL | Pass |
 | 6 | No pattern breakout before candle completion | Pass |
-| 7 | No repeated execution after WebSocket reconnection | **Partial.** Replayed ticks after reconnect produce no candle. The paper-entry check comes with phase 7. |
+| 7 | No repeated execution after WebSocket reconnection | Pass (ticks, candles and even re-sent entry events) |
 | 8 | No incorrect P&L across overnight gaps | Pass (exact to the rupee) |
 | 9 | No look-ahead from centred pivots | Pass |
 | 10 | No parameter leakage from test data | Pass |
@@ -49,6 +57,20 @@ ruff: all checks passed           (E, F, W, B rule sets)
 | 13 | 14 completed sessions checked before LIVE signals | Pass |
 | 14 | Insufficient warm-up handled safely | Pass |
 | 15 | No real-money order execution functionality | Pass |
+
+## Second independent review (phase 7)
+
+A fresh reviewer probed the paper engine. The save/restore round-trip held across 540 configurations, restarting every candle, with zero differences. It found three real defects and two minor ones. All are fixed, and the serious ones have regression tests:
+
+| Defect | Severity | Fix |
+|---|---|---|
+| A live engine kept in memory drifted from the database after a failed batch, so later events for that position were silently dropped | High | Each batch rebuilds from the saved state under the session's row lock; test with an injected failure |
+| Candles recovered into the past shifted positions in an engine kept in memory | High | Same rebuild, which re-indexes by timestamp |
+| A replay chunk ending on a short session's last candle carried an intraday position overnight | Medium | The market frame spans the whole stored range; analysis still sees only past candles; test |
+| Partial-exit P&L was stored rounded, so reconciliation could raise false alarms | Low | Exact amounts stored |
+| Simulation events grew without bound in long live sessions | Low | Cleared once persisted |
+
+The live pipeline start is now guarded by a lock, so two concurrent requests cannot start two pipelines.
 
 ## Independent review
 
@@ -115,14 +137,14 @@ The container commands were run as separate processes against PostgreSQL 16:
 | Results reproducible | ✅ |
 | TEST and LIVE flags work | ✅ |
 | Kite market-data connectivity | ⚠️ As above |
-| Live signal generation; automatic simulated trades; virtual positions; trailing SL; exits; P&L | ⏳ Phase 7 (all building blocks exist and are tested) |
-| WebSocket dashboard updates | ⏳ Market, signal and backtest streams done; dashboard is phase 8 |
+| Live signal generation; automatic simulated trades; virtual positions; trailing SL; exits; P&L | ✅ (tested with a fake Kite ticker) |
+| WebSocket dashboard updates | ⏳ Market, signal, backtest and paper streams done; dashboard is phase 8 |
 | Events persisted | ✅ |
 | All eight frontend pages, charts, overlays, configuration UI | ⏳ Phase 8 |
 | System health visible | ✅ API (`/system/health`, `/system/status`); UI is phase 8 |
 | No real-money order submission functionality | ✅ |
 | Credentials protected | ✅ |
-| No duplicate paper entries | ⏳ Database constraint in place; engine comes in phase 7 |
+| No duplicate paper entries | ✅ |
 | No future-data leakage | ✅ |
 | No incomplete-candle confirmation | ✅ |
 | All important actions audited | ✅ (mode, pause, config, imports, Kite, backtests) |
@@ -131,14 +153,10 @@ The container commands were run as separate processes against PostgreSQL 16:
 
 | Feature | Reason / plan |
 |---|---|
-| Live paper-trading engine: virtual orders, portfolio, reconciliation, snapshots, pause/resume/stop | Phase 7. Will reuse `risk/` and the event-loop fill rules. Tables already migrated. |
-| Live pipeline process: Kite stream → candles → storage → incremental analysis → paper | Phase 7. Stream adapter, candle builder, incremental pattern scanner and readiness gate are done. |
-| Paper REST endpoints (9) and `/ws/v1/paper` | Phase 7 |
-| Paper-session log events (`PAPER_SESSION_*`) and live `SIMULATED_*` events | Phase 7 (backtests already emit `SIMULATED_*`) |
-| Per-strategy paper statistics; TEST vs LIVE comparison report | Phase 7/8 |
-| React dashboard: eight pages, charts, overlays, report export; React Testing Library tests | Phase 8 |
+| React dashboard: eight pages, charts, pattern overlays, replay UI, report export; React Testing Library tests | Phase 8 |
 | Frontend Docker service | Phase 8 |
 | Walk-forward API endpoint | With phase 8 (module done and tested) |
+| Live paper trading against the real Kite feed | Built and tested with a fake ticker; needs your Kite credentials to exercise |
 
 ## Known limitations
 

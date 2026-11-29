@@ -239,3 +239,50 @@ def test_websocket_rejects_bad_auth_and_streams_signals_in_order(loaded):
         ws.send_json({"type": "auth", "token": VIEW})
         ws.receive_json()
         assert ws.receive_json()["sequence"] > last_seen
+
+
+def test_paper_workflow_over_http(loaded):
+    """Backtest -> saved config -> replay paper session -> positions, trades, portfolio,
+    events, report, WebSocket, pause/stop and reset."""
+    c = loaded
+    cfg = {"instrument": "NIFTY", "timeframe": "15m", "strategies": ["STR-05", "STR-07"],
+           "signal_source": "STR-07", "patterns": [], "candlesticks": []}
+    job = c.post("/api/v1/backtests", headers=h(), json=cfg).json()["job_id"]
+    Worker(c.factory).process_one()
+    live = c.post("/api/v1/paper/sessions", headers=h(), json={"kind": "live", "config": cfg})
+    assert live.status_code == 409  # needs a Kite connection (and LIVE mode)
+    body = {"name": "replay", "kind": "replay", "from_backtest": job,
+            "replay_start": "2026-10-01T00:00:00+05:30", "replay_end": "2026-11-27T23:00:00+05:30"}
+    sid = c.post("/api/v1/paper/sessions", headers=h(), json=body).json()["id"]
+    assert c.get(f"/api/v1/paper/sessions/{sid}", headers=h(VIEW)).json()["status"] == "QUEUED"
+    while Worker(c.factory).process_one():
+        pass
+    s = c.get(f"/api/v1/paper/sessions/{sid}", headers=h(VIEW)).json()
+    assert s["status"] == "COMPLETED" and s["reconciliation"]["consistent"]
+    assert s["source_backtest"] == job
+    trades = c.get("/api/v1/paper/trades", headers=h(VIEW), params={"session_id": sid}).json()
+    assert trades and all(t["status"] == "CLOSED" for t in trades)
+    assert c.get("/api/v1/paper/positions", headers=h(VIEW), params={"session_id": sid}).json() == []
+    pf = c.get("/api/v1/paper/portfolio", headers=h(VIEW), params={"session_id": sid}).json()
+    assert pf["starting_capital"] == 1_000_000 and pf["snapshots"]
+    assert pf["realized_pnl"] == pytest.approx(sum(t["realized_pnl"] for t in trades), abs=0.1)
+    ev = c.get(f"/api/v1/paper/sessions/{sid}/events", headers=h(VIEW)).json()
+    assert ev[0]["type"] == "SIMULATED_ENTRY"
+    report = c.get("/api/v1/reports/test-vs-paper", headers=h(VIEW),
+                   params={"session_id": sid}).json()
+    assert report["backtest"]["job_id"] == job and report["paper"]["total_trades"] == len(trades)
+    with c.websocket_connect("/ws/v1/paper") as ws:
+        ws.send_json({"type": "auth", "token": VIEW})
+        ws.receive_json()
+        msg = ws.receive_json()
+        assert msg["payload"]["session_id"] == sid and msg["instrument"] == "NIFTY"
+    sid2 = c.post("/api/v1/paper/sessions", headers=h(), json=body).json()["id"]
+    assert c.post(f"/api/v1/paper/sessions/{sid2}/pause", headers=h()).json()["status"] == "PAUSED"
+    assert not Worker(c.factory).advance_replay()   # paused replays are not advanced
+    assert c.post(f"/api/v1/paper/sessions/{sid2}/resume", headers=h()).json()["status"] == "QUEUED"
+    assert c.post("/api/v1/paper/reset", headers=h(), json={"confirmation": "no"}).status_code == 400
+    assert c.post("/api/v1/paper/reset", headers=h(),
+                  json={"confirmation": "RESET PAPER"}).json()["reset_sessions"] == [sid2]
+    assert len(c.get("/api/v1/paper/trades", headers=h(VIEW), params={"session_id": sid}).json()) \
+        == len(trades)  # history kept
+    assert "PAPER_RESET" in [a["action"] for a in c.get("/api/v1/system/audit", headers=h(VIEW)).json()]

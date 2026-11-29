@@ -5,7 +5,8 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.api.routes import backtests, market, patterns, providers, signals, strategies, system
+from app.api.routes import (backtests, market, paper, patterns, providers, signals,
+                            strategies, system)
 from app.api.websocket import router as ws_router
 from app.config import Settings, get_settings
 from app.core.exceptions import PlatformError
@@ -31,6 +32,8 @@ def create_app(settings: Settings | None = None, session_factory=None) -> FastAP
                 repo.instrument_id(inst)
             ModeManager(repo, settings).initialise()
         yield
+        if app.state.live:
+            app.state.live.stop()
 
     app = FastAPI(title="Indian Index Research & Paper-Trading Platform", version="0.6.0",
                   description="Research and simulation only. No real-money order execution.",
@@ -47,7 +50,26 @@ def create_app(settings: Settings | None = None, session_factory=None) -> FastAP
     async def platform_error(request: Request, exc: PlatformError):
         return JSONResponse({"detail": str(exc), "type": type(exc).__name__}, status_code=409)
 
-    for r in (system, market, providers, strategies, patterns, signals, backtests):
+    for r in (system, market, providers, strategies, patterns, signals, backtests, paper):
         app.include_router(r.router, prefix="/api/v1")
+    app.include_router(paper.reports, prefix="/api/v1")
+    app.state.live = None
+
+    import threading
+    live_lock = threading.Lock()
+
+    def start_live():
+        """Start the LIVE pipeline once (needs a connected Kite session)."""
+        with live_lock:
+            _start_live()
+
+    def _start_live():
+        if app.state.live is None:
+            from app.paper.live import LivePipeline
+            kite = app.state.kite
+            app.state.live = LivePipeline(app.state.session_factory, app.state.calendar,
+                                          kite.provider.registry, kite.ticker_factory)
+        app.state.live.start()
+    app.state.start_live = start_live
     app.include_router(ws_router)
     return app

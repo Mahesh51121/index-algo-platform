@@ -84,3 +84,24 @@ def check_readiness(df: pd.DataFrame, tf: Timeframe, calendar: ExchangeCalendar,
         reasons.append(f"indicator warm-up needs {warmup_bars} bars, only {available} stored")
     return Readiness(not reasons, min_sessions, len(statuses) - len(bad), warmup_bars, available,
                      reasons, [{"day": s.day.isoformat(), "missing": len(s.missing)} for s in bad])
+
+
+def check_readiness_from_data(df: pd.DataFrame, tf: Timeframe, calendar: ExchangeCalendar,
+                              min_sessions: int = 14, warmup_bars: int = 0) -> Readiness:
+    """Readiness for historical REPLAY: the last `min_sessions` session dates present in `df`
+    (all bars before the replay point) must each be complete. Works in years whose calendar
+    is unverified; LIVE uses the strict calendar-based check_readiness instead."""
+    min_sessions = max(min_sessions, 14)
+    days = sorted(set(session_dates(df.index)))[-min_sessions:] if len(df) else []
+    statuses = [session_status(df, tf, calendar.session_for_data(d)) for d in days]
+    bad = [s for s in statuses if not s.complete]
+    reasons = []
+    if len(days) < min_sessions:
+        reasons.append(f"only {len(days)} sessions of history before this point; "
+                       f"{min_sessions} required")
+    if bad:
+        reasons.append(f"{len(bad)} of the last {len(days)} sessions are missing candles")
+    if len(df) < warmup_bars:
+        reasons.append(f"indicator warm-up needs {warmup_bars} bars, only {len(df)} stored")
+    return Readiness(not reasons, min_sessions, len(statuses) - len(bad), warmup_bars, len(df),
+                     reasons, [{"day": s.day.isoformat(), "missing": len(s.missing)} for s in bad])

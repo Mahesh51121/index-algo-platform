@@ -113,3 +113,9 @@ class KiteProvider(MarketDataProvider):
 
     def status(self):
         return {"provider": self.name, "last_error": self.last_error}
+
+
+def make_ticker(api_key: str, access_token: str):
+    """Kite's market-data WebSocket client (it has no order functions)."""
+    from kiteconnect import KiteTicker
+    return KiteTicker(api_key, access_token, reconnect=True, reconnect_max_tries=300)

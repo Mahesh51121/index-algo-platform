@@ -123,9 +123,10 @@ def test_partial_targets_breakeven_and_event_history(calendar):
     (t,) = sim.trades
     assert [leg["reason"] for leg in t["legs"]] == ["target_1", "stop"]
     assert t["legs"][1]["price"] == pytest.approx(121)  # stop moved to entry after T1
-    kinds = [e["event_type"] for e in sim.events]
-    assert kinds.index("TARGET_REACHED") < kinds.index("SL_UPDATED") < kinds.index(
-        "SIMULATED_EXIT")
+    kinds = [e["event_type"] + ("_PARTIAL" if e["payload"].get("partial") else "")
+             for e in sim.events]
+    assert kinds.index("TARGET_REACHED") < kinds.index("SIMULATED_EXIT_PARTIAL") < \
+        kinds.index("SL_UPDATED") < kinds.index("SIMULATED_EXIT")
 
 
 @pytest.mark.parametrize("method,expected_bar,expected_price", [
@@ -304,3 +305,27 @@ def test_walk_forward_metrics_count_drawdown_from_starting_capital(calendar):
     if full.main.trades and full.main.trades[0]["net_pnl"] < 0:
         first_loss = full.main.trades[0]["net_pnl"]
     assert m["max_drawdown"] <= (first_loss or 0)
+
+
+def test_bar_by_bar_growing_frame_matches_the_backtest(calendar):
+    """Live paper trading sees one more candle each time. Stepping a growing frame must make
+    exactly the backtest's decisions (the latest candle is never mistaken for a session end)."""
+    df = random_candles(calendar, date(2026, 3, 9), date(2026, 4, 10), seed=73)
+    cfg = BacktestConfig(strategies=["STR-07"], signal_source="STR-07", patterns=[],
+                         candlesticks=[], per_source_breakdown=False)
+    full = BacktestEngine(cfg).run(df)
+    an = BacktestEngine(cfg).analyse(df, None)
+    from app.backtesting.engine import _arrays
+    arrays = _arrays("STR-07", an)
+    sim = None
+    for i in range(len(df)):
+        market = build_market(df.iloc[:i + 1], calendar, cfg.risk, "15m")
+        if sim is None:
+            sim = Simulation(market, arrays, cfg.risk, cfg.costs, cfg.initial_capital, True,
+                             True, "exit")
+            sim.growing = True
+        sim.m = market
+        sim.step(i)
+    key = lambda ts: [(t["entry_time"], t["exit_time"], round(t["net_pnl"], 6)) for t in ts]
+    assert len(sim.trades) > 5 and key(sim.trades) == key(full.main.trades)[:len(sim.trades)]
+    assert all(t["exit_reason"] != "session_close_data_ended_early" for t in sim.trades)

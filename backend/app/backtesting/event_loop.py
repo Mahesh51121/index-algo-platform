@@ -66,6 +66,7 @@ class Position:
     entry_costs: float
     legs: list = field(default_factory=list)
     exit_pending: str | None = None
+    key: str = ""
 
 
 @dataclass
@@ -97,6 +98,9 @@ class Simulation:
         self.day_stats: dict = {}
         self.warnings: list[str] = []
         self._n = 0
+        self._ref_seq = 0
+        self.listener = None  # optional callable(event) for live persistence
+        self.growing = False  # True for paper trading: more bars will follow the last one
 
     # ---- helpers ----
     def event(self, event_type: EventType, i: int, ref: str | None = None, **payload):
@@ -105,6 +109,8 @@ class Simulation:
                             "trade_ref": ref,
                             "bar": i, "time": self.m.df.index[i].isoformat(),
                             "payload": payload})
+        if self.listener:
+            self.listener(self.events[-1])
 
     def bar(self, i) -> Bar:
         r = self.m.df.iloc[i]
@@ -124,14 +130,38 @@ class Simulation:
                                for p in self.positions)
 
     # ---- main loop ----
+    def step(self, i: int, entries_blocked: str | None = None) -> None:
+        """Process one completed bar. With `entries_blocked` (pause, readiness), pending
+        entry orders are cancelled and no new ones are created; open positions are still
+        managed (stops, targets, trailing, square-off)."""
+        if entries_blocked:
+            for o in list(self.orders):
+                self.orders.remove(o)
+                self.event(EventType.SIGNAL_REJECTED, i, reason=entries_blocked, key=o.key)
+        if self.intraday and self.growing:
+            # The previous session's closing bar never arrived: flatten at this open.
+            for p in list(self.positions):
+                if self.m.session[p.entry_bar] != self.m.session[i]:
+                    self._exit(p, i, p.remaining, float(self.m.df.open.iloc[i]),
+                               "missed_session_close", slipped=True)
+        self._fill_orders(i)
+        self._manage(i)
+        self._close_of_bar(i)
+        if entries_blocked:
+            if self.s.action[i]:
+                self.event(EventType.SIGNAL_REJECTED, i, reason=entries_blocked,
+                           key=f"{self.s.label}:{self.m.df.index[i].isoformat()}:"
+                               f"{int(self.s.action[i])}")
+        else:
+            self._new_signal(i)
+        if i >= len(self.equity):
+            self.equity = np.r_[self.equity, np.full(i + 1 - len(self.equity), np.nan)]
+        self.equity[i] = self.mark(i)
+
     def run(self) -> None:
         n = len(self.m.df)
         for i in range(n):
-            self._fill_orders(i)
-            self._manage(i)
-            self._close_of_bar(i)
-            self._new_signal(i)
-            self.equity[i] = self.mark(i)
+            self.step(i)
         for p in list(self.positions):
             self._exit(p, n - 1, p.remaining, float(self.m.df.close.iloc[-1]), "end_of_data",
                        slipped=True)
@@ -195,20 +225,22 @@ class Simulation:
         cost = charges(d, price, qty, self.costs)["total"]
         self.cash -= cost
         targets = compute_targets(d, price, stop.price, self.risk.targets)
-        ref = f"T{len(self.trades) + len(self.positions) + 1:05d}"
+        self._ref_seq += 1
+        ref = f"T{self._ref_seq:05d}"
         p = Position(ref, d, i, m.df.index[i], price, qty, qty, stop.price,
                      TrailState(d, price, stop.price, stop.price,
                                 price if intrabar else (m.df.high.iloc[i] if d > 0
                                                         else m.df.low.iloc[i])),
                      targets, list(self.risk.targets.exit_fractions),
-                     [False] * len(targets), sb, stop.method, cost)
+                     [False] * len(targets), sb, stop.method, cost, key=o.key)
         p.trail.best = price
         self.positions.append(p)
         self.day(i)["trades"] += 1
         self.event(EventType.SIMULATED_ENTRY, i, ref, direction=d, price=round(price, 4),
                    quantity=qty, initial_sl=round(stop.price, 4), stop_method=stop.method,
                    targets=[round(t, 4) for t in targets], intrabar=intrabar,
-                   signal_time=m.df.index[sb].isoformat(), source=self.s.label, costs=cost)
+                   signal_time=m.df.index[sb].isoformat(), source=self.s.label, costs=cost,
+                   key=o.key)
         if intrabar:
             # Unknown order after an intrabar fill: apply the stop, never credit targets.
             hit = stop_exit(d, p.trail.current, Bar(price, m.df.high.iloc[i], m.df.low.iloc[i],
@@ -299,6 +331,9 @@ class Simulation:
         p.legs.append({"bar": i, "time": self.m.df.index[i].isoformat(), "price": price,
                        "quantity": qty, "reason": reason, "gross": gross, "costs": cost})
         if p.remaining > 0:
+            self.event(EventType.SIMULATED_EXIT, i, p.ref, price=round(price, 4), reason=reason,
+                       quantity=qty, remaining=p.remaining, partial=True,
+                       net_pnl=gross - cost)
             return
         self.positions.remove(p)
         filled = sum(leg["quantity"] for leg in p.legs)
@@ -352,11 +387,12 @@ class Simulation:
         if key in self.seen_keys:  # one signal can never create two trades
             return
         self.seen_keys.add(key)
-        if self.intraday and (m.last_of_session[i] or i == len(m.df) - 1):
+        if self.intraday and (m.last_of_session[i] or (i == len(m.df) - 1
+                                                        and not self.growing)):
             self.event(EventType.SIGNAL_REJECTED, i, reason="no next bar in this session",
                        key=key)
             return
-        if i == len(m.df) - 1:
+        if i == len(m.df) - 1 and not self.growing:
             return
         same = [p for p in self.positions if p.direction == d]
         if same or any(o.direction == d for o in self.orders):
@@ -403,8 +439,10 @@ def build_market(df: pd.DataFrame, calendar: ExchangeCalendar, risk: RiskConfig,
     close_time = [specs[d].bar_close(t, timeframe) for t, d in zip(df.index.to_pydatetime(), days)]
     end_bar = np.array([ct >= specs[d].continuous_end for ct, d in zip(close_time, days)])
     # Square off on the bar that ends the continuous session; if a session's data stops
-    # before that, on its last available bar (flagged in the exit reason).
-    last = end_bar | np.r_[days[1:] != days[:-1], True]
+    # before that, on its last available bar (flagged in the exit reason). The final bar of
+    # the frame is never assumed to end a session: in live use more bars are coming, and a
+    # backtest closes everything at the end of its data anyway.
+    last = end_bar | np.r_[days[1:] != days[:-1], False]
     to_close = np.array([(specs[d].continuous_end - ct).total_seconds() / 60
                          for ct, d in zip(close_time, days)])
     n_entry, n_trail = risk.stop.swing_lookback, risk.trailing.swing_lookback
@@ -416,3 +454,62 @@ def build_market(df: pd.DataFrame, calendar: ExchangeCalendar, risk: RiskConfig,
                   df.low.rolling(n_trail).min().to_numpy(),
                   df.high.rolling(n_trail).max().to_numpy(),
                   last, end_bar, to_close, days, close_time)
+
+
+# ---- state persistence (paper sessions survive restarts) ----
+def _pos_to_dict(p: Position, index) -> dict:
+    return {"signal_time": index[p.signal_bar].isoformat(), **{k: getattr(p, k) for k in (
+        "ref", "direction", "entry_bar", "entry_price", "quantity", "remaining", "initial_stop",
+        "targets", "fractions", "hit", "signal_bar", "stop_method", "entry_costs", "legs",
+        "exit_pending", "key")},
+        "entry_time": pd.Timestamp(p.entry_time).isoformat(),
+        "trail": {"direction": p.trail.direction, "entry": p.trail.entry,
+                  "initial": p.trail.initial, "current": p.trail.current,
+                  "best": p.trail.best, "history": p.trail.history}}
+
+
+def simulation_state(sim: Simulation) -> dict:
+    """JSON-safe snapshot of everything needed to continue a simulation."""
+    import json
+    state = {
+        "cash": sim.cash, "capital": sim.capital, "n": sim._n, "ref_seq": sim._ref_seq,
+        "positions": [_pos_to_dict(p, sim.m.df.index) for p in sim.positions],
+        "orders": [{**o.__dict__, "signal_time": sim.m.df.index[o.signal_bar].isoformat()}
+                   for o in sim.orders],
+        "seen_keys": sorted(sim.seen_keys)[-5000:],
+        "day_stats": {str(k): v for k, v in sim.day_stats.items()},
+    }
+    return json.loads(json.dumps(state, default=float))
+
+
+def restore_simulation(sim: Simulation, state: dict) -> None:
+    from datetime import date as _date
+    sim.cash, sim.capital = state["cash"], state["capital"]
+    sim._n, sim._ref_seq = state["n"], state["ref_seq"]
+    sim.seen_keys = set(state["seen_keys"])
+    sim.day_stats = {_date.fromisoformat(k): v for k, v in state["day_stats"].items()}
+    index = sim.m.df.index
+
+    def at(stamp: str, fallback: int) -> int:
+        """Bar indices are re-derived from timestamps: candles recovered into the past
+        (gap recovery) must not shift saved positions onto the wrong bars."""
+        pos = index.get_indexer([pd.Timestamp(stamp)])[0]
+        return int(pos) if pos >= 0 else fallback
+
+    sim.orders = []
+    for o in state["orders"]:
+        o = dict(o)
+        sb = at(o.pop("signal_time"), o["signal_bar"])
+        o["expires"] += sb - o["signal_bar"]
+        o["signal_bar"] = sb
+        sim.orders.append(Order(**o))
+    sim.positions = []
+    for d in state["positions"]:
+        t = d["trail"]
+        trail = TrailState(t["direction"], t["entry"], t["initial"], t["current"], t["best"],
+                           t["history"])
+        fields = {k: v for k, v in d.items() if k not in ("trail", "entry_time", "signal_time")}
+        fields["signal_bar"] = at(d["signal_time"], d["signal_bar"])
+        fields["entry_bar"] = at(d["entry_time"], d["entry_bar"])
+        sim.positions.append(Position(trail=trail, entry_time=pd.Timestamp(d["entry_time"]),
+                                      **fields))

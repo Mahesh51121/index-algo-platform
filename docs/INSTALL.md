@@ -76,7 +76,7 @@ The tests need a **disposable** PostgreSQL database. They drop and recreate its 
 ```bash
 createdb algo_test
 export TEST_DATABASE_URL=postgresql+psycopg://USER:PASS@localhost:5432/algo_test
-pytest --cov=app          # 299 tests; about 2.5 minutes
+pytest --cov=app          # 309 tests; about 2.5 minutes
 ```
 
 Without `TEST_DATABASE_URL`, the database tests are skipped and the rest still run.
@@ -88,6 +88,7 @@ Without `TEST_DATABASE_URL`, the database tests are skipped and the rest still r
 3. Kite redirects to your app's redirect URL with `request_token=…`. Send it to `POST /api/v1/providers/kite/connect` with `{"request_token":"…"}`. The exchange happens on the server, and the access token stays there.
 4. Fill session memory: `POST /api/v1/providers/kite/sync` with `{"instrument":"NIFTY","timeframe":"15m","days":60}`. Repeat for each instrument and timeframe you use.
 5. `GET /api/v1/market/status` should show `live_ready: true`. That means 14 complete sessions plus enough warm-up bars.
+6. To paper trade live: switch to LIVE mode and create a `kind: "live"` paper session (see the user guide). The live pipeline runs inside the backend process, which holds the Kite session. Run **one** backend instance; multiple API workers would each open their own Kite stream.
 
 Kite access tokens expire daily, and the session is invalidated if you log in to Kite elsewhere. The platform detects expiry and reports `session_expired`; repeat steps 2–3.
 

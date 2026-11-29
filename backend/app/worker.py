@@ -31,12 +31,30 @@ class Worker:
             return res.rowcount
 
     def process_one(self) -> bool:
+        if self.advance_replay():
+            return True
         with transaction(self.factory) as s:
             run = BacktestRepository(s).claim_next()
             run_id = run.id if run else None
         if run_id is None:
             return False
         execute_backtest(self.factory, run_id, self.calendar)
+        return True
+
+    def advance_replay(self, chunk: int = 500) -> bool:
+        """Advance one historical paper replay by a chunk of candles. Small chunks let pause
+        and stop take effect mid-replay; state is saved after every chunk."""
+        from app.paper.engine import PaperEngine
+        from app.paper.service import claim_replay
+        session_id = claim_replay(self.factory)
+        if session_id is None:
+            return False
+        try:
+            PaperEngine(self.factory, session_id, self.calendar).process(max_bars=chunk)
+        except Exception as exc:
+            with transaction(self.factory) as s:
+                row = s.get(m.PaperSession, session_id)
+                row.status, row.error = "FAILED", f"{type(exc).__name__}: {exc}"[:2000]
         return True
 
     def stop(self, *_):

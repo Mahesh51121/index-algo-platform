@@ -9,7 +9,7 @@ Research, backtesting and (from phase 7) live paper trading for **NIFTY 50** and
 >
 > Nothing it produces is investment advice, and its quality scores are not probabilities of profit.
 
-## What works today (pass 1: backend phases 1–6)
+## What works today (pass 2: phases 1–7)
 
 - **Market data.**
   - CSV import with strict validation, and Zerodha Kite Connect history and streaming adapters (read-only, official SDK).
@@ -27,16 +27,16 @@ Research, backtesting and (from phase 7) live paper trading for **NIFTY 50** and
   - Event-driven, with conservative fills: gaps fill at the open; stop before target when a candle touches both, unless 5m data shows otherwise.
   - Sourced Zerodha futures charges, 22 metrics, a per-strategy breakdown, and reproducible hashes.
   - Walk-forward and 2021–23 / 2024 / 2025–26 splits with leakage-proof selection and a robustness verdict.
+- **Paper trading.** Replay sessions over stored history and live sessions on the Kite feed run the backtest's own simulation one candle at a time. They have pause, resume, stop and reset; they survive restarts; they never enter twice on one signal; and a TEST-vs-paper report compares them with the backtest.
 - **Service.**
-  - FastAPI with 44 operations and three WebSocket streams.
+  - FastAPI with 57 operations and four WebSocket streams.
   - A separate backtest worker.
   - Viewer and operator authentication, an append-only audit log, and Docker Compose.
 
-**299 tests pass, with 96% line coverage.**
+**309 tests pass, with 95% line coverage.**
 
 ## Coming next
 
-- **Phase 7:** live paper-trading engine and live pipeline process.
 - **Phase 8:** React dashboard (eight pages).
 - **Phase 9:** full acceptance.
 

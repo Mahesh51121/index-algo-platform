@@ -216,6 +216,11 @@ class KiteService:
                                                     "timeframe": str(timeframe), "days": days})
         return out
 
+    def ticker_factory(self):
+        from app.data.providers.kite_provider import make_ticker
+        return make_ticker(self.settings.kite_api_key.get_secret_value(),
+                           self.auth.require_token())
+
     def _require(self):
         if self.auth is None:
             raise ProviderError("Kite provider is disabled (KITE_DATA_PROVIDER_ENABLED=false)")

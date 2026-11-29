@@ -311,3 +311,59 @@ The 22 tables are in `database/models.py` and created by migration `0001`. Key c
   - The first client message must be `{"type": "auth", "token": …}` within 5 s, or the socket closes with code 4401.
   - Each message has the envelope `{event_id, event_type, instrument, timeframe, timestamp, sequence, payload}`.
   - `sequence` is the source row id, so it is monotonic. Clients resume with `?after=<last sequence>`; a gap in sequence numbers means missed messages.
+
+## 13. Paper trading (`paper/`)
+
+**One simulation, two drivers.** The backtest `Simulation` exposes `step(i, entries_blocked)`. The paper engine calls it once per new completed candle, so paper trades follow exactly the backtest's fill, stop, target, trailing, cost and limit rules.
+
+- **Replay sessions (TEST mode)** advance through stored history on the worker, 500 candles per step. Pause and stop take effect between steps.
+- **Live sessions (LIVE mode)** advance each time the live pipeline stores a completed candle.
+
+**Frame and state.**
+
+- The engine indexes a frame starting at the session's `origin`. That is about 600 bars, or at least 20 sessions, before the start, enough for 14 sessions and warm-up.
+- After every batch it saves `simulation_state()` as JSON in `paper_sessions.state`: cash, positions with trailing state and target hits, pending orders, signal keys seen, daily statistics, and sequence counters.
+- A new engine restores it with `restore_simulation()`. Bar indices are re-derived from saved timestamps, so candles later recovered into the past cannot shift positions.
+- Tested: a replay restarted every 137 candles equals one uninterrupted run, and a replay equals the core simulation trade for trade.
+
+**Growing frames.** With `growing=True`:
+
+- the newest candle is never treated as the end of a session; square-off happens on the bar that closes at the continuous-session end;
+- a signal on the newest candle waits for the next candle;
+- if a session's closing candle never arrived, intraday positions are closed at the next session's open (`missed_session_close`).
+
+**Entry gate.** Entries are blocked (open positions are still managed) when:
+
+- the session is paused;
+- the system is paused;
+- the candle's readiness check fails. Live sessions use the strict calendar check (14 completed sessions plus warm-up). Replays use the data-based check, so years without a verified calendar still work.
+- Only completed sessions count, so the answer does not depend on when the engine started.
+
+Blocked signals are logged as `SIGNAL_REJECTED` with the reason.
+
+**Persistence** (`virtual_orders.py`):
+
+| Simulation event | Database effect |
+|---|---|
+| `SIMULATED_ENTRY` | Inserts `paper_trades`. The unique `(session, entry_key)` constraint refuses a second entry for the same signal (replays, reconnects, restarts). |
+| `SL_UPDATED` | Updates `current_sl` |
+| Partial `SIMULATED_EXIT` | Adds to `realized_pnl` |
+| Final `SIMULATED_EXIT` | Status CLOSED, exit price, net P&L |
+
+- Every event is also a `trade_events` row.
+- Signals generated or rejected go to `market_data_events`.
+- Portfolio snapshots are taken every candle (live) or at each session end (replay).
+- `realized_pnl` includes every cost paid so far, so Σ`realized_pnl` = engine cash − starting capital. Reconciliation checks this, open positions and stops, and duplicate entries.
+
+**Portfolio.**
+
+- Unrealised P&L = Σ direction × (last close − entry) × remaining.
+- Blocked margin = Σ entry × remaining ÷ max leverage.
+- Available balance = equity − blocked margin.
+
+**Live pipeline** (`live.py`):
+
+- It runs inside the API process, which holds the Kite session in memory, so the access token is never shared between processes.
+- Tick callbacks only build candles. Completed candles go through a queue to a processing thread, which stores them (insert-only) and advances matching live sessions.
+- A flush thread completes candles by the clock when no tick arrives.
+- Partial candles are never stored or traded. A data-quality event is recorded, and history sync recovers the bar later.
