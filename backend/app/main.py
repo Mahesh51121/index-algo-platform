@@ -15,7 +15,8 @@ from app.core.mode_manager import ModeManager
 from app.data.calendar import default_calendar
 from sqlalchemy import select
 
-from app.core.enums import AppMode
+from app.core.enums import AppMode, EventType
+from app.core.logging import log_event
 from app.database import models as m
 from app.database.repository import AnalysisRepository, Repository
 from app.database.session import make_session_factory, transaction
@@ -105,6 +106,11 @@ def create_app(settings: Settings | None = None, session_factory=None) -> FastAP
                     m.PaperSession.status.in_(("RUNNING", "PAUSED")))))
                 mode = ModeManager(Repository(s), settings).current()
             app.state.kite.catch_up(pairs, days, "system:kite-login")
+            try:  # India VIX + option lot sizes for the options view; never blocks trading
+                app.state.kite.sync_options_reference(days, "system:kite-login")
+            except Exception as exc:  # noqa: BLE001
+                log_event(EventType.DATA_RECEIVED, source="system:kite-login",
+                          status="options_reference_failed", error=type(exc).__name__)
             if mode == AppMode.LIVE and live_sessions:
                 restart_live()
         t = threading.Thread(target=run, daemon=True, name="kite-after-connect")

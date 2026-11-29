@@ -86,8 +86,23 @@ def get_run(job_id: str, session=Depends(db), _: Principal = Depends(viewer)):
     r = _run(session, job_id)
     rows = session.scalars(select(m.BacktestMetric).where(m.BacktestMetric.run_id == r.id)).all()
     by_scope = {x.scope: x.metrics for x in rows}
+    opts = by_scope.get("options")
     return {**summary(r, by_scope.get("overall")), "config": r.config,
-            "breakdown": {k: v for k, v in by_scope.items() if k != "overall"}}
+            "options_summary": opts.get("summary") if opts else None,
+            "breakdown": {k: v for k, v in by_scope.items() if k not in ("overall", "options")}}
+
+
+@router.get("/{job_id}/options")
+def options(job_id: str, session=Depends(db), _: Principal = Depends(viewer)):
+    """The backtest's trades as 1-strike-ITM calls/puts: 2/5/10 lots by signal confidence,
+    Zerodha charges, premiums modelled from India VIX."""
+    r = _run(session, job_id)
+    row = session.scalar(select(m.BacktestMetric).where(m.BacktestMetric.run_id == r.id,
+                                                        m.BacktestMetric.scope == "options"))
+    if row is None:
+        raise HTTPException(409, "no options view for this run (it needs India VIX from a "
+                                 "Kite login before the backtest ran)")
+    return row.metrics
 
 
 @router.get("/{job_id}/trades")

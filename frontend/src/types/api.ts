@@ -24,7 +24,10 @@ export interface Pattern { id: number; pattern_id: string; pattern_name: string;
 export interface Candlestick { name: string; direction: Direction; candle_time: string; evidence: Record<string, number>; }
 export type Metrics = Record<string, number | null> & { monthly?: { period: string; net_pnl: number; return_pct: number }[]; yearly?: { period: string; net_pnl: number; return_pct: number }[] };
 export interface BacktestSummary { job_id: string; status: string; progress: number; created_at: string; finished_at: string | null; error: string | null; warnings: string[]; config_hash: string; result_hash: string | null; instrument: Instrument; timeframe: Timeframe; signal_source: string; kind?: "backtest" | "validation"; metrics: Metrics | null; }
-export interface BacktestDetail extends BacktestSummary { config: Record<string, unknown>; breakdown: Record<string, Metrics>; }
+export interface BacktestDetail extends BacktestSummary { config: Record<string, unknown>; breakdown: Record<string, Metrics>; options_summary?: OptionsSummary | null; }
+export interface OptionsSummary { total_trades: number; trades_per_day?: number; win_rate?: number; net_pnl?: number; gross_pnl?: number; total_charges?: number; avg_charges_per_trade?: number; profit_factor?: number | null; max_drawdown_pct?: number; return_pct?: number; avg_planned_rr_after_charges?: number | null; by_lots?: Record<string, { trades: number; wins: number; net_pnl: number }>; }
+export interface OptionTrade { trade_ref: string; contract: string; kind: "CE" | "PE"; strike: number; expiry: string; confidence: number; lots: number; quantity: number; entry_time: string; exit_time: string; spot_entry: number; spot_exit: number; iv_entry_pct: number; premium_entry: number; premium_exit: number; exits: { time: string; lots: number; premium: number; reason: string | null }[]; gross_pnl: number; charges: Record<string, number>; net_pnl: number; planned_rr_after_charges: number | null; exit_reason: string; }
+export interface OptionsView { note: string; summary: OptionsSummary; trades: OptionTrade[]; }
 export interface Coverage { available: boolean; coverage: number | null; [k: string]: unknown; }
 export interface ValidationReport {
   method: "splits" | "rolling"; objective: string; status: string;

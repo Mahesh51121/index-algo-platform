@@ -3,10 +3,13 @@
 SIGTERM/SIGINT: finish the current job, then exit (safe shutdown). Jobs left RUNNING by a
 crashed worker are re-queued at startup.
 """
+import os
 import signal
+import threading
 import time
+from pathlib import Path
 
-from sqlalchemy import update
+from sqlalchemy import text, update
 
 from app.config import get_settings
 from app.core.logging import configure_logging, log_event
@@ -16,6 +19,30 @@ from app.database import models as m
 from app.database.repository import BacktestRepository
 from app.database.session import make_session_factory, transaction
 from app.services import execute_backtest
+
+
+HEARTBEAT_FILE = Path(os.environ.get("WORKER_HEARTBEAT_FILE", "/tmp/worker-heartbeat"))
+HEARTBEAT_SECONDS = 15.0
+HEARTBEAT_MAX_AGE = 60.0
+
+
+def write_heartbeat(factory, path: Path = HEARTBEAT_FILE) -> bool:
+    """Touch the heartbeat file only if the database answers, so a stale file means the
+    worker process is gone, hung, or cut off from PostgreSQL."""
+    try:
+        with factory() as s:
+            s.execute(text("SELECT 1"))
+    except Exception:
+        return False
+    path.write_text(str(time.time()))
+    return True
+
+
+def heartbeat_is_fresh(path: Path = HEARTBEAT_FILE, max_age: float = HEARTBEAT_MAX_AGE) -> bool:
+    try:
+        return time.time() - path.stat().st_mtime < max_age
+    except OSError:
+        return False
 
 
 class Worker:
@@ -61,13 +88,24 @@ class Worker:
         self.stopping = True
         log_event(EventType.BACKTEST_COMPLETED, source="worker", status="shutdown_requested")
 
+    def _heartbeat_loop(self) -> None:
+        while not self.stopping:
+            write_heartbeat(self.factory)
+            time.sleep(HEARTBEAT_SECONDS)
+
     def run_forever(self) -> None:
         signal.signal(signal.SIGTERM, self.stop)
         signal.signal(signal.SIGINT, self.stop)
+        threading.Thread(target=self._heartbeat_loop, name="heartbeat", daemon=True).start()
         self.recover()
         while not self.stopping:
             if not self.process_one():
                 time.sleep(self.poll_seconds)
+
+
+def healthcheck() -> None:
+    """Docker HEALTHCHECK entry point: exit 0 if the heartbeat is fresh."""
+    raise SystemExit(0 if heartbeat_is_fresh() else 1)
 
 
 def main() -> None:

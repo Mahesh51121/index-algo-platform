@@ -1,7 +1,7 @@
 """Event-driven backtest: configuration, signal sources, simulation and reproducibility."""
 import hashlib
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from typing import Literal
 
@@ -166,10 +166,14 @@ class BacktestEngine:
                        calendar=self.calendar)
 
     def run(self, df: pd.DataFrame, benchmark: pd.DataFrame | None = None,
-            lower_timeframe: pd.DataFrame | None = None, progress=None) -> BacktestResult:
+            lower_timeframe: pd.DataFrame | None = None, progress=None,
+            trade_from: pd.Timestamp | None = None) -> BacktestResult:
+        """trade_from: bars before it only warm up indicators. No entries are taken there and
+        equity, curves and metrics start at it, as a paper replay starting then would."""
         cfg = self.cfg
         if df.empty:
             raise ValueError("no candles in the selected range")
+        self._trade_from = trade_from
         warnings = []
         if df.volume.isna().all() or (df.volume.fillna(0) == 0).all():
             warnings.append("no volume data: volume-based strategies are inactive and volume "
@@ -218,10 +222,20 @@ class BacktestEngine:
         intraday = cfg.intraday_square_off if cfg.intraday_square_off is not None \
             else Timeframe(cfg.timeframe).is_intraday
         market = build_market(an.df, self.calendar, cfg.risk, Timeframe(cfg.timeframe))
-        sim = Simulation(market, _arrays(label, an), cfg.risk, cfg.costs, cfg.initial_capital,
+        arrays = _arrays(label, an)
+        first = 0
+        trade_from = getattr(self, "_trade_from", None)
+        if trade_from is not None:
+            first = int(an.df.index.searchsorted(trade_from))
+            action = np.array(arrays.action, dtype=float, copy=True)
+            action[:first] = 0.0
+            arrays = replace(arrays, action=action)
+        sim = Simulation(market, arrays, cfg.risk, cfg.costs, cfg.initial_capital,
                          intraday, cfg.use_strategy_exits, cfg.opposite_signal, sub)
         sim.run()
-        equity = pd.Series(sim.equity, index=an.df.index)
+        equity = pd.Series(sim.equity, index=an.df.index).iloc[first:]
+        if equity.empty:
+            equity = pd.Series([cfg.initial_capital], index=an.df.index[-1:])
         eq_curve, dd_curve = curves(equity)
         return SourceResult(label, sim.trades, sim.events if events else [], equity,
                             compute_metrics(sim.trades, equity, cfg.initial_capital),

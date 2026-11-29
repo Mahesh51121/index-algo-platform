@@ -4,7 +4,7 @@ import { CandleChart, type Marker } from "../charts/CandleChart";
 import { DrawdownCurve, EquityCurve } from "../charts/Curves";
 import { Dir, Panel, PageHead, Stat } from "../components/Panel";
 import { Q } from "../components/States";
-import { useBacktest, useBacktestEquity, useBacktestEvents, useBacktests, useBacktestTrades, useCandles, usePatternCatalogue, useStrategies } from "../hooks/queries";
+import { useBacktest, useBacktestEquity, useBacktestOptions,useBacktestEvents, useBacktests, useBacktestTrades, useCandles, usePatternCatalogue, useStrategies } from "../hooks/queries";
 import { useStream } from "../hooks/useStream";
 import { api, ApiError } from "../services/api";
 import { useSession } from "../store/session";
@@ -36,9 +36,23 @@ const DEFAULT = {
   min_confirmations: 2, window: 3, regime_filter: "penalize",
   stop_method: "combined", atr_multiple: 2, rr: "1, 2, 3", fractions: "0.5, 0.25, 0.25",
   trailing: ["breakeven", "chandelier"] as string[], entry: "next_open",
-  risk_per_trade: 1, lot_size: 1, capital: 1000000,
+  risk_per_trade: 1, lot_size: 1, capital: 1000000, max_trades_per_day: 5,
   cost_preset: "zerodha_futures_2026", slippage_bps: 1, intrabar: "",
 };
+
+const EXIT_3R = { atr_multiple: 2, rr: "3", fractions: "1", trailing: ["breakeven"] };
+const EXIT_15_3R = { atr_multiple: 1.5, rr: "1.5, 3", fractions: "0.5, 0.5", trailing: ["breakeven", "chandelier"] };
+const PERIOD = { instrument: "NIFTY", timeframe: "15m", start: "2026-07-01", end: "2026-11-27", max_trades_per_day: 4 };
+
+/** The setups that made money in both Jul-Sep and Oct-Nov 2026 in the options ranking
+ *  (reports/strategy_ranking_options_Jul-Nov2026.csv), plus the tuned combined signal. */
+export const PRESETS: { label: string; hint: string; values: Partial<typeof DEFAULT> }[] = [
+  { label: "1. MACD Momentum, 1.5R+3R", hint: "STR-08", values: { ...PERIOD, ...EXIT_15_3R, signal_source: "STR-08" } },
+  { label: "2. Ichimoku, 3R only", hint: "STR-13", values: { ...PERIOD, ...EXIT_3R, signal_source: "STR-13" } },
+  { label: "3. Supertrend, 3R only", hint: "STR-02", values: { ...PERIOD, ...EXIT_3R, signal_source: "STR-02" } },
+  { label: "4. Ichimoku, 1.5R+3R", hint: "STR-13", values: { ...PERIOD, ...EXIT_15_3R, signal_source: "STR-13" } },
+  { label: "Tuned combined signal", hint: "3 confirmations, block counter-trend", values: { ...PERIOD, ...EXIT_15_3R, signal_source: "aggregate", min_confirmations: 3, regime_filter: "block" } },
+];
 
 export function Backtesting() {
   const role = useSession((s) => s.role);
@@ -62,6 +76,7 @@ export function Backtesting() {
         entry: { method: f.entry }, stop: { method: f.stop_method, atr_multiple: f.atr_multiple },
         targets: { rr: list(f.rr), exit_fractions: list(f.fractions) }, trailing: { methods: f.trailing },
         sizing: { risk_per_trade: f.risk_per_trade / 100, lot_size: f.lot_size },
+        limits: { max_trades_per_day: f.max_trades_per_day },
       },
       costs: { preset: f.cost_preset, slippage_bps: f.slippage_bps }, initial_capital: f.capital,
       intrabar_timeframe: f.intrabar || null,
@@ -85,6 +100,11 @@ export function Backtesting() {
       <PageHead title="Backtesting">Event-driven replay of stored candles: entries on the next candle, gaps filled at the open, and the stop assumed first when a candle touches both stop and target (unless you supply 5-minute data).</PageHead>
       <Panel title="Configure a backtest">
         <div className="grid" style={{ gap: 14 }}>
+          <div className="field">Tested setups (fills the form; then choose Run backtest)
+            <div className="seg" role="group" aria-label="Tested setups">{PRESETS.map((p) => (
+              <button key={p.label} type="button" title={p.hint} onClick={() => { setF({ ...DEFAULT, ...p.values }); setMsg(`${p.label} loaded. Choose Run backtest.`); }}>{p.label}</button>
+            ))}</div>
+          </div>
           <div className="toolbar">
             <label className="field">Index<select value={f.instrument} onChange={(e) => set("instrument", e.target.value)}>{INSTRUMENTS.map((i) => <option key={i}>{i}</option>)}</select></label>
             <label className="field">Timeframe<select value={f.timeframe} onChange={(e) => set("timeframe", e.target.value)}>{TIMEFRAMES.map((t) => <option key={t}>{t}</option>)}</select></label>
@@ -122,6 +142,7 @@ export function Backtesting() {
               ))}</div>
             </div>
             <label className="field">Risk per trade (%)<input type="number" step={0.1} min={0.1} max={10} value={f.risk_per_trade} onChange={(e) => set("risk_per_trade", Number(e.target.value))} /></label>
+            <label className="field">Max trades per day<input type="number" min={1} max={20} value={f.max_trades_per_day} onChange={(e) => set("max_trades_per_day", Number(e.target.value))} /></label>
             <label className="field">Lot size<input type="number" min={1} value={f.lot_size} onChange={(e) => set("lot_size", Number(e.target.value))} /></label>
             <label className="field">Capital (₹)<input type="number" min={10000} step={10000} value={f.capital} onChange={(e) => set("capital", Number(e.target.value))} /></label>
             <label className="field">Costs<select value={f.cost_preset} onChange={(e) => set("cost_preset", e.target.value)}><option value="zerodha_futures_2026">Zerodha futures charges</option><option value="zero">No charges</option></select></label>
@@ -184,6 +205,7 @@ function RunView({ jobId }: { jobId: string }) {
         {r.metrics && <MetricsGrid m={r.metrics} />}
         {r.warnings.length > 0 && <ul className="reasons" style={{ padding: "10px 32px" }}>{r.warnings.map((w, i) => <li key={i}>{w}</li>)}</ul>}
       </Panel>
+      {isBacktest && <OptionsPanel jobId={jobId} />}
       {done && r.kind === "validation" && "validation" in r.breakdown && <ValidationView report={r.breakdown.validation as unknown as ValidationReport} />}
       {done && r.kind !== "validation" && (
         <Panel title="Equity and drawdown">
@@ -212,6 +234,46 @@ function RunView({ jobId }: { jobId: string }) {
       )}
       {pick && <TradeReplay jobId={jobId} trade={pick} instrument={r.instrument} timeframe={r.timeframe} />}
     </div>
+  );
+}
+
+/** The run's trades as 1-strike-ITM calls/puts with 2/5/10 lots and Zerodha charges. */
+export function OptionsPanel({ jobId }: { jobId: string }) {
+  const opts = useBacktestOptions(jobId);
+  return (
+    <Panel title="As options (1 strike ITM, 2/5/10 lots)" hint="Premiums modelled from India VIX, not real option prices" flush>
+      <Q q={opts} what="options view">
+        {(v) => {
+          const s = v.summary;
+          if (!s.total_trades) return <p className="state">No trades in this run.</p>;
+          return (
+            <>
+              <div className="stats">
+                <Stat label="Option trades" value={s.total_trades} sub={`${num(s.trades_per_day)} per day`} />
+                <Stat label="Win rate" value={pct(s.win_rate)} />
+                <Stat label="Net P&L" value={rupees(s.net_pnl)} tone={signClass(s.net_pnl)} sub={`${pct(s.return_pct)} of capital, after charges`} />
+                <Stat label="Profit factor" value={num(s.profit_factor)} />
+                <Stat label="Max drawdown" value={pct(s.max_drawdown_pct)} tone="neg" />
+                <Stat label="Charges paid" value={rupees(s.total_charges)} sub={`${rupees(s.avg_charges_per_trade)} per trade`} />
+                <Stat label="Planned risk:reward" value={s.avg_planned_rr_after_charges ? `1 : ${num(s.avg_planned_rr_after_charges)}` : "–"} sub="after charges" />
+              </div>
+              <div className="table-wrap" style={{ maxHeight: 360 }}>
+                <table className="data">
+                  <thead><tr><th>Entry (IST)</th><th>Contract</th><th className="num">Confidence</th><th className="num">Lots</th><th className="num">Buy</th><th className="num">Sell (avg)</th><th className="num">Charges</th><th className="num">Net P&L</th><th className="num">R:R planned</th></tr></thead>
+                  <tbody>{v.trades.map((t) => (
+                    <tr key={t.trade_ref}>
+                      <td>{fmtDateTime(t.entry_time)}</td><td>{t.contract}</td><td className="num">{num(t.confidence, 1)}</td><td className="num">{t.lots}</td>
+                      <td className="num">{num(t.premium_entry)}</td><td className="num">{num(t.premium_exit)}</td><td className="num">{rupees(t.charges.total)}</td>
+                      <td className={`num ${signClass(t.net_pnl)}`}>{rupees(t.net_pnl)}</td><td className="num">{t.planned_rr_after_charges ? `1 : ${num(t.planned_rr_after_charges)}` : "–"}</td>
+                    </tr>
+                  ))}</tbody>
+                </table>
+              </div>
+            </>
+          );
+        }}
+      </Q>
+    </Panel>
   );
 }
 
