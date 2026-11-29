@@ -1,6 +1,6 @@
 # Indian Index Research & Paper-Trading Platform
 
-Research, backtesting and (from phase 7) live paper trading for **NIFTY 50** and **NIFTY Bank** on 5-minute, 15-minute, 1-hour and daily candles.
+Research, backtesting and live paper trading for **NIFTY 50** and **NIFTY Bank** on 5-minute, 15-minute, 1-hour and daily candles.
 
 > **Simulation only.** This software cannot place real-money orders:
 > - there is no code path to do so;
