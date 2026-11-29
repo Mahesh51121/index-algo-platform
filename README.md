@@ -9,7 +9,7 @@ Research, backtesting and live paper trading for **NIFTY 50** and **NIFTY Bank**
 >
 > Nothing it produces is investment advice, and its quality scores are not probabilities of profit.
 
-## What works today (pass 2: phases 1–7)
+## What works today (pass 3: phases 1–8)
 
 - **Market data.**
   - CSV import with strict validation, and Zerodha Kite Connect history and streaming adapters (read-only, official SDK).
@@ -28,17 +28,17 @@ Research, backtesting and live paper trading for **NIFTY 50** and **NIFTY Bank**
   - Sourced Zerodha futures charges, 22 metrics, a per-strategy breakdown, and reproducible hashes.
   - Walk-forward and 2021–23 / 2024 / 2025–26 splits with leakage-proof selection and a robustness verdict.
 - **Paper trading.** Replay sessions over stored history and live sessions on the Kite feed run the backtest's own simulation one candle at a time. They have pause, resume, stop and reset; they survive restarts; they never enter twice on one signal; and a TEST-vs-paper report compares them with the backtest.
+- **Dashboard.** Eight pages in React: overview and data loading, market charts with indicators, pattern lines and a replay slider, strategy configuration, pattern evidence, explained signals with stops and targets, paper trading, backtesting with parameter validation and trade replay, and reports with export. It updates live over WebSockets and shows the mode on every page.
 - **Service.**
-  - FastAPI with 57 operations and four WebSocket streams.
+  - FastAPI with 59 operations and four WebSocket streams.
   - A separate backtest worker.
   - Viewer and operator authentication, an append-only audit log, and Docker Compose.
 
-**309 tests pass, with 95% line coverage.**
+**310 backend tests (95% line coverage) and 16 frontend tests pass, plus a browser end-to-end check.**
 
 ## Coming next
 
-- **Phase 8:** React dashboard (eight pages).
-- **Phase 9:** full acceptance.
+- **Phase 9:** final integration and acceptance.
 
 See [`docs/STATUS.md`](docs/STATUS.md) for exactly what is and isn't done, and [`docs/TRACEABILITY.md`](docs/TRACEABILITY.md) for every requirement's status and evidence.
 
@@ -47,10 +47,10 @@ See [`docs/STATUS.md`](docs/STATUS.md) for exactly what is and isn't done, and [
 ```bash
 cp .env.example .env        # set POSTGRES_PASSWORD, API_VIEWER_TOKEN, API_OPERATOR_TOKEN
 docker compose up -d --build
-open http://localhost:8000/docs
+open http://localhost:8080       # dashboard; sign in with the viewer or operator token
 ```
 
-Then follow [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md): import CSV history, generate signals, run a backtest.
+Then follow [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md): import CSV history, generate signals, run a backtest. The API reference is at http://localhost:8000/docs on the host.
 
 ## Documentation
 

@@ -33,7 +33,7 @@ services:
 
   backend:
     <<: *backend
-    ports: ["8000:8000"]
+    ports: ["127.0.0.1:8000:8000"]   # API docs and direct access from this machine only; browsers use the frontend
     depends_on:
       migrate: {condition: service_completed_successfully}
 
@@ -44,7 +44,11 @@ services:
     depends_on:
       migrate: {condition: service_completed_successfully}
 
-  # The React frontend service is added with Phase 8.
+  frontend:
+    build: ./frontend
+    ports: ["${FRONTEND_PORT:-8080}:8080"]
+    depends_on: [backend]
+    restart: unless-stopped
 
   redis:                     # optional cache: docker compose --profile redis up
     image: redis:7-alpine

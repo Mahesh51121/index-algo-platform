@@ -7,7 +7,8 @@ from app.backtesting.engine import BacktestConfig
 from app.core.mode_manager import ModeManager
 from app.database import models as m
 from app.database.repository import Repository
-from app.services import submit_backtest
+from app.backtesting.walk_forward import ValidationSpec
+from app.services import submit_backtest, submit_validation
 
 router = APIRouter(prefix="/backtests", tags=["backtests"])
 
@@ -26,7 +27,8 @@ def summary(r: m.BacktestRun, metrics: dict | None = None) -> dict:
             "config_hash": r.config_hash, "data_hash": r.data_hash,
             "result_hash": r.result_hash, "instrument": r.config.get("instrument"),
             "timeframe": r.config.get("timeframe"),
-            "signal_source": r.config.get("signal_source"), "metrics": metrics}
+            "signal_source": r.config.get("signal_source"),
+            "kind": "validation" if "validation" in r.config else "backtest", "metrics": metrics}
 
 
 @router.post("", status_code=202)
@@ -42,6 +44,31 @@ def create(body: dict, request: Request, session=Depends(db),
     session.commit()
     job = submit_backtest(request.app.state.session_factory, cfg, mode, who.actor)
     return {"job_id": job, "status": "QUEUED", "config_hash": cfg.config_hash()}
+
+
+@router.post("/validation", status_code=202)
+def create_validation(body: dict, request: Request, session=Depends(db),
+                      who: Principal = Depends(operator)):
+    """Train/validation/test splits or rolling walk-forward over a parameter grid.
+
+    Body: {"base": BacktestConfig, "validation": ValidationSpec}. The result is stored on the
+    run under breakdown.validation."""
+    if not request.app.state.settings.backtest_enabled:
+        raise HTTPException(409, "BACKTEST_ENABLED=false")
+    try:
+        cfg = BacktestConfig.model_validate(body.get("base") or {})
+        spec = ValidationSpec.model_validate(body.get("validation") or {})
+    except ValidationError as exc:
+        raise HTTPException(422, exc.errors(include_url=False, include_context=False)) from None
+    if cfg.signal_source.startswith("STR-") and cfg.signal_source not in spec.grid:
+        raise HTTPException(422, f"the signal source is {cfg.signal_source}; the grid must "
+                                 "include its parameters")
+    if cfg.signal_source in ("patterns", "candlesticks"):
+        raise HTTPException(422, "strategy parameters do not affect a pattern-only signal source")
+    mode = ModeManager(Repository(session), request.app.state.settings).current()
+    session.commit()
+    job = submit_validation(request.app.state.session_factory, cfg, spec, mode, who.actor)
+    return {"job_id": job, "status": "QUEUED", "kind": "validation"}
 
 
 @router.get("")

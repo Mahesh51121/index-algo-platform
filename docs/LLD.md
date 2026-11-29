@@ -291,6 +291,7 @@ Reproducibility: `config_hash` = SHA-256 of the canonical configuration JSON; `d
   - The verdict is `robust` or `fragile`.
 - **Test evaluation:** the frozen parameters, hashed, are evaluated once. Every evaluation window may use earlier bars for warm-up; only trades **entered** in the window count.
 - **Rolling walk-forward:** choose on `[k, k+train)`, evaluate on the next `test_months`.
+- **As a job:** `POST /backtests/validation` stores `{...base config, "validation": spec}` in `backtest_runs.config`. The worker sees the `validation` key, loads every stored candle for the index and timeframe (the splits or folds define the periods), runs `run_validation`, and stores the report as the `validation` metrics scope with data and result hashes. Strategies in the grid are added to the base strategy list so the grid always affects the signal.
 
 ## 11. Persistence
 
@@ -367,3 +368,12 @@ Blocked signals are logged as `SIGNAL_REJECTED` with the reason.
 - Tick callbacks only build candles. Completed candles go through a queue to a processing thread, which stores them (insert-only) and advances matching live sessions.
 - A flush thread completes candles by the clock when no tick arrives.
 - Partial candles are never stored or traded. A data-quality event is recorded, and history sync recovers the bar later.
+
+## 14. Dashboard (`frontend/`)
+
+- **Data flow.** Each page reads through React Query hooks (`hooks/queries.ts`). Operator actions go through `useAction`, which shows the server's error text and invalidates the affected queries.
+- **Streams.** `useStream(path, {onMessage})` opens the socket, sends `{"type":"auth","token"}` first, drops messages whose `sequence` is not above the last one seen, reconnects with `?after=<last>` after 1, 2, 4 … 30 s, and stops on close code 4401. Pages use it to invalidate queries (backtest progress, paper events, new signals).
+- **Charts.** `CandleChart` converts UTC times to IST-shifted chart time, so axis labels read in IST. Overlays are line series on the price pane; RSI, MACD and ATR get their own panes. Pattern `lines` from the API are drawn as two-point line series (solid boundaries, dashed necklines), and breakouts as arrow markers. The replay slider hides candles after the chosen one; it does not recompute anything, because every stored detection already has the time it became known.
+- **What is drawn.** Only confirmed breakouts are drawn on Market analysis, because a detected pattern alone is not evidence. All detections, with lifecycle, are on the Patterns page.
+- **Confirmations.** Mode switch (`SWITCH TO LIVE`/`SWITCH TO TEST`), paper reset (`RESET PAPER`) and resume (`RESUME`) use `ConfirmDialog`, which enables its button only on the exact phrase; the backend checks the phrase again.
+- **Production serving.** nginx serves `dist/`, falls back to `index.html` for client routes, caches hashed assets for a year, proxies `/api` and `/ws` (with upgrade headers and a one-hour read timeout), and sends `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy` and a Content-Security-Policy on every response.

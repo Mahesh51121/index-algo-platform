@@ -38,9 +38,17 @@ def instruments(_: Principal = Depends(viewer)):
 def candles(instrument: Instrument, timeframe: Timeframe, start: datetime | None = None,
             end: datetime | None = None, limit: int = Query(2000, ge=1, le=20000),
             session=Depends(db), _: Principal = Depends(viewer)):
-    df = Repository(session).load_candles(instrument, timeframe.value, start, end)
-    return {"instrument": instrument, "timeframe": timeframe,
-            "candles": candle_rows(df.iloc[-limit:])}
+    repo = Repository(session)
+    df = repo.load_candles(instrument, timeframe.value, start, end).iloc[-limit:]
+    c = m.HistoricalCandle
+    sources = []
+    if len(df):
+        sources = sorted(session.scalars(select(c.source).distinct().where(
+            c.instrument_id == repo.instrument_id(instrument), c.timeframe == timeframe.value,
+            c.timestamp >= df.index[0].to_pydatetime(),
+            c.timestamp <= df.index[-1].to_pydatetime())))
+    return {"instrument": instrument, "timeframe": timeframe, "sources": sources,
+            "candles": candle_rows(df)}
 
 
 @router.post("/import")

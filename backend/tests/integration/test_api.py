@@ -286,3 +286,48 @@ def test_paper_workflow_over_http(loaded):
     assert len(c.get("/api/v1/paper/trades", headers=h(VIEW), params={"session_id": sid}).json()) \
         == len(trades)  # history kept
     assert "PAPER_RESET" in [a["action"] for a in c.get("/api/v1/system/audit", headers=h(VIEW)).json()]
+
+
+def test_validation_job_splits_and_rolling(loaded):
+    c = loaded
+    base = {"instrument": "NIFTY", "timeframe": "15m", "signal_source": "STR-01",
+            "per_source_breakdown": False}
+    grid = {"STR-01": {"fast": [5, 9], "slow": [21, 34]}}
+    # Bad requests are refused before anything is queued.
+    assert c.post("/api/v1/backtests/validation", headers=h(VIEW),
+                  json={"base": base, "validation": {"grid": grid}}).status_code == 403
+    for bad in ({"grid": {"STR-99": {"fast": [5]}}}, {"grid": {}},
+                {"grid": {"STR-01": {"fast": list(range(2, 300))}}},
+                {"grid": {"STR-05": {"period": [14]}}}):
+        r = c.post("/api/v1/backtests/validation", headers=h(), json={"base": base,
+                                                                     "validation": bad})
+        assert r.status_code == 422, bad
+    splits = {"training": {"start": "2026-08-03", "end": "2026-09-15"},
+              "validation": {"start": "2026-09-16", "end": "2026-10-15"},
+              "test": {"start": "2026-10-16", "end": "2026-11-27"}}
+    job = c.post("/api/v1/backtests/validation", headers=h(), json={
+        "base": base, "validation": {"method": "splits", "grid": grid, "splits": splits,
+                                     "min_trades": 1, "warmup_bars": 200}}).json()["job_id"]
+    assert Worker(c.factory).process_one()
+    run = c.get(f"/api/v1/backtests/{job}", headers=h(VIEW)).json()
+    assert run["status"] == "COMPLETED", run["error"]
+    assert run["kind"] == "validation" and run["metrics"] is None
+    report = run["breakdown"]["validation"]
+    assert report["method"] == "splits" and report["coverage"]["test"]["available"]
+    assert len(report["selection"]["candidates"]) == 4
+    if report["selection"]["selected"] is not None:
+        assert report["status"] in ("complete",) and report["test"]["params_hash"]
+    # A validation run cannot seed a paper session: it has no single tested configuration.
+    r = c.post("/api/v1/paper/sessions", headers=h(), json={"name": "x", "kind": "replay",
+                                                           "from_backtest": job})
+    assert r.status_code == 409
+
+    job2 = c.post("/api/v1/backtests/validation", headers=h(), json={
+        "base": base, "validation": {"method": "rolling", "grid": {"STR-01": {"fast": [5, 9]}},
+                                     "train_months": 2, "test_months": 1, "min_trades": 1,
+                                     "warmup_bars": 200}}).json()["job_id"]
+    Worker(c.factory).process_one()
+    wf = c.get(f"/api/v1/backtests/{job2}", headers=h(VIEW)).json()["breakdown"]["validation"]
+    assert wf["method"] == "rolling" and wf["folds"]
+    for f in wf["folds"]:
+        assert f["train"]["end"] < f["test"]["start"]

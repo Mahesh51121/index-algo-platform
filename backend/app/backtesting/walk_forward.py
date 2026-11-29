@@ -12,7 +12,9 @@ from datetime import date, datetime, time, timedelta
 
 import numpy as np
 import pandas as pd
-from pydantic import BaseModel, Field
+from typing import Literal
+
+from pydantic import BaseModel, Field, model_validator
 
 from app.backtesting.engine import BacktestConfig, BacktestEngine
 from app.backtesting.metrics import compute_metrics
@@ -31,6 +33,62 @@ class SplitSpec(BaseModel):
     validation: Period = Period(start=date(2024, 1, 1), end=date(2024, 12, 31))
     test: Period = Period(start=date(2025, 1, 1), end=date(2026, 12, 31))
     min_coverage: float = Field(0.95, gt=0, le=1)
+
+
+MAX_COMBINATIONS = 200
+
+
+class ValidationSpec(BaseModel):
+    """A validation job: parameter grid plus either the fixed splits or rolling folds."""
+    method: Literal["splits", "rolling"] = "splits"
+    grid: dict[str, dict[str, list]]
+    splits: SplitSpec = SplitSpec()
+    train_months: int = Field(12, ge=1, le=60)
+    test_months: int = Field(3, ge=1, le=24)
+    objective: Literal["expectancy_r", "net_pnl", "profit_factor", "sharpe"] = "expectancy_r"
+    min_trades: int = Field(20, ge=1, le=10_000)
+    warmup_bars: int = Field(600, ge=0, le=20_000)
+
+    @model_validator(mode="after")
+    def _check(self):
+        from app.strategies.registry import registry
+        if not self.grid:
+            raise ValueError("grid must name at least one strategy parameter")
+        for sid, params in self.grid.items():
+            if sid not in registry.ids():
+                raise ValueError(f"unknown strategy {sid}")
+            if not params or any(not isinstance(v, list) or not v for v in params.values()):
+                raise ValueError(f"{sid}: every parameter needs a non-empty list of values")
+            for p, values in params.items():
+                if len(set(map(str, values))) != len(values):
+                    raise ValueError(f"{sid}.{p}: duplicate values")
+        n = 1
+        for params in self.grid.values():
+            for values in params.values():
+                n *= len(values)
+        if n > MAX_COMBINATIONS:
+            raise ValueError(f"{n} parameter combinations; the limit is {MAX_COMBINATIONS}")
+        s = self.splits
+        if not (s.training.start <= s.training.end < s.validation.start <= s.validation.end
+                < s.test.start <= s.test.end):
+            raise ValueError("splits must be chronological and non-overlapping")
+        return self
+
+
+def run_validation(base: BacktestConfig, spec: ValidationSpec, df: pd.DataFrame,
+                   benchmark: pd.DataFrame | None = None,
+                   calendar: ExchangeCalendar | None = None, today: date | None = None) -> dict:
+    # Strategies in the grid must take part in the signal, or the grid would change nothing.
+    strategies = sorted(set(base.strategies or []) | set(spec.grid)) if base.strategies else None
+    cfg = base.model_copy(update={"strategies": strategies}) if strategies else base
+    if spec.method == "splits":
+        report = run_splits(cfg, df, spec.grid, spec.splits, spec.warmup_bars, spec.objective,
+                            spec.min_trades, benchmark, calendar, today)
+    else:
+        report = walk_forward(cfg, df, spec.grid, spec.train_months, spec.test_months,
+                              spec.warmup_bars, spec.objective, spec.min_trades, benchmark,
+                              calendar)
+    return {"method": spec.method, "objective": spec.objective, **report}
 
 
 def _ts(d: date, end=False) -> pd.Timestamp:

@@ -20,6 +20,12 @@ def health(request: Request, session=Depends(db)):
     return {"status": "ok", "time": datetime.now(timezone.utc).isoformat()}
 
 
+@router.get("/whoami")
+def whoami(who: Principal = Depends(viewer)):
+    """The role of the presented token (viewer or operator)."""
+    return {"role": who.role}
+
+
 @router.get("/mode")
 def get_mode(request: Request, session=Depends(db), _: Principal = Depends(viewer)):
     mm = ModeManager(Repository(session), request.app.state.settings)

@@ -1,6 +1,19 @@
 # User guide
 
-This guide covers what you can do in this release (backend phases 1–7) through the API. The dashboard pages arrive in Phase 8 and will call the same endpoints.
+This guide covers the dashboard and the API behind it. Every dashboard action calls one of the endpoints shown in the examples, so anything you do in the browser can also be scripted.
+
+## 0. The dashboard
+
+Open http://localhost:8080 (Docker) or http://localhost:5173 (`npm run dev`) and sign in with the viewer or operator token from `.env`. The token stays in the tab's memory: closing or reloading the tab signs you out.
+
+- **The band at the top** always shows the mode (TEST or LIVE), the Kite connection, whether the market is open, how old the newest candle is, and that real-money orders are off. Operators switch modes there by typing the confirmation phrase.
+- **Viewers** can see every page; buttons that change something are disabled.
+- **Overview** is where you load data: import a CSV, or connect Kite and sync history. It lists each index and timeframe with its candle count and LIVE readiness.
+- **Market analysis** draws candles with indicator overlays, lower panes (RSI, MACD, ATR), confirmed chart-pattern breakouts with their boundary and neckline lines, and candlestick markers. Drag the replay slider, or press *Next candle*, to see the chart as it stood at an earlier candle.
+- **Strategies**, **Patterns** and **Signals** explain each rule, detection and decision. Select a row to see its reasons and evidence.
+- **Paper trading**, **Backtesting** and **Reports** are described in sections 5, 6 and 8 below.
+
+Sections 1–8 give the API equivalents.
 
 > This is a research and simulation tool. It never places real orders, and nothing it shows is investment advice. A quality score measures how well a setup matches the configured rules; it is not a probability of profit.
 
@@ -107,7 +120,17 @@ curl -H "$VIEW" "$API/backtests/<job_id>/events?trade_ref=T00001"   # replay one
 
 ## 6. Validate before trusting a configuration
 
-Use the chronological splits in `backend/app/backtesting/walk_forward.py`. The API endpoint for these arrives with the dashboard. The splits are:
+On the Backtesting page, configure the base backtest, then use **Validate parameters**: pick the strategy to tune, list the values to try (one parameter per line, for example `fast: 5, 9, 13`), and choose *Train / validate / test* or *Rolling walk-forward*. Or through the API:
+
+```bash
+curl -H "$OP" -H 'Content-Type: application/json' -d '{
+  "base": {"instrument":"NIFTY","timeframe":"15m","signal_source":"STR-01"},
+  "validation": {"method":"splits","grid":{"STR-01":{"fast":[5,9,13],"slow":[21,34]}}}}' \
+  $API/backtests/validation
+curl -H "$VIEW" $API/backtests/<job_id>        # report under breakdown.validation
+```
+
+The default splits are:
 
 - train 2021–2023;
 - validate 2024;
@@ -118,6 +141,8 @@ What it does:
 - Each split is checked for data coverage first. Missing years are reported, never filled.
 - Parameters are chosen without ever seeing the test period.
 - The result says **robust** or **fragile**. "Fragile" means the best result depends on one parameter combination, or nearby settings don't hold up; treat it as a warning.
+- Every combination tried is listed with its training and validation scores, so you can see how much the choice mattered.
+- To paper trade the chosen parameters, run an ordinary backtest with them first and start the paper session from that backtest. A validation run cannot seed a paper session directly.
 
 ## 7. Modes, pause and audit
 

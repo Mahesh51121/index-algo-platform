@@ -1,6 +1,6 @@
 # Requirements traceability matrix
 
-Status of every requirement in the master specification, as of build pass 2 (29 Nov 2026: phases 1–7).
+Status of every requirement in the master specification, as of build pass 3 (29 Nov 2026: phases 1–8).
 
 **Legend**
 
@@ -8,7 +8,7 @@ Status of every requirement in the master specification, as of build pass 2 (29 
 - **Partial**: some of the requirement is built (the note says which part); the rest is scheduled.
 - **Not started**: scheduled for a later pass.
 
-"Phase 7" means paper trading and the live pipeline. "Phase 8" means the React dashboard.
+"Phase 7" means paper trading and the live pipeline. "Phase 8" means the React dashboard. "Phase 9" means final integration and acceptance.
 
 Test file names refer to `backend/tests/unit/` and `backend/tests/integration/`.
 
@@ -18,7 +18,7 @@ Test file names refer to `backend/tests/unit/` and `backend/tests/integration/`.
 |---|---|---|---|
 | 1.1 | HLD and LLD documents | Done | `docs/HLD.md`, `docs/LLD.md` |
 | 1.2 | Python backend | Done | `backend/app/` |
-| 1.3 | React frontend | Not started | Phase 8 |
+| 1.3 | React frontend | Done | `frontend/`: React 19, Vite, TypeScript; eight pages |
 | 1.4 | PostgreSQL database | Done | 22 tables; migration round-trip in `test_database.py` |
 | 1.5 | Market data integration (CSV and Kite) | Done | `app/data/` |
 | 1.6 | Technical indicator engine (19) | Done | `test_indicators.py` |
@@ -33,10 +33,10 @@ Test file names refer to `backend/tests/unit/` and `backend/tests/integration/`.
 | 1.15 | 14-session persistent market memory | Done | `test_calendar_data.py`, `test_database.py` |
 | 1.16 | Live-market paper-trading engine | Done | `app/paper/`; replay equals the core simulation; restart equivalence |
 | 1.17 | Performance analytics | Done | `app/backtesting/metrics.py` (all 22 metrics) |
-| 1.18 | Reporting and visualisation | Partial | Report data available through the API. Dashboard pages are Phase 8. |
-| 1.19 | Automated tests | Done | 309 tests, 95 % line coverage |
-| 1.20 | Docker deployment | Partial | Dockerfile and compose written and validated. Images not built in this sandbox (Docker Hub blocked); container commands verified natively. |
-| 1.21 | Complete documentation | Partial | Backend documentation done; frontend documentation follows Phase 8. |
+| 1.18 | Reporting and visualisation | Done | Reports page (metrics, monthly table, pattern statistics, TEST vs paper, CSV/JSON export); equity, drawdown and trade replay charts |
+| 1.19 | Automated tests | Done | 310 backend tests (95 % line coverage), 16 frontend tests, browser end-to-end smoke test |
+| 1.20 | Docker deployment | Partial | Backend and frontend Dockerfiles and compose written. Images not built in this sandbox (Docker Hub blocked); container commands and the nginx configuration verified natively. |
+| 1.21 | Complete documentation | Done | Backend and dashboard covered in HLD, LLD, API, user, install and developer guides |
 | 2.x | NIFTY 50 and BANKNIFTY; intraday and swing; 5m, 15m, 1h, 1d | Done | `Instrument` and `Timeframe` enums; all modules parameterised |
 | 2.17 | Persist signals, positions, events and reports | Done | Signals, paper positions, trade events, snapshots, backtest reports |
 | 2.IMP | No real-money order path | Done | See section 25 |
@@ -50,13 +50,13 @@ Test file names refer to `backend/tests/unit/` and `backend/tests/integration/`.
 | Req | Requirement | Status | Evidence / note |
 |---|---|---|---|
 | 4.T | TEST: CSV and API history, validation, indicators, strategies, patterns, candlesticks, signals, SL/targets, trailing, backtests, reports, simulated trades only, store results | Done | End-to-end in `test_api.py` |
-| 4.T | TEST: replay historical candles | Partial | Replay paper sessions candle by candle, plus the trade-event replay API. The chart replay UI is Phase 8. |
+| 4.T | TEST: replay historical candles | Done | Replay paper sessions; chart replay slider on Market analysis; per-trade replay on Backtesting |
 | 4.L | LIVE: Kite feed, candle building, live indicators, strategies and patterns | Done | `LivePipeline` (ticks → candles → storage → sessions); tested with a fake ticker. Not run against live Kite. |
-| 4.L | LIVE: risk validation, automatic paper entries, virtual positions, P&L, exits, dashboard updates | Done (backend) | Automatic entries through the shared risk engine; `/ws/v1/paper`. The dashboard is Phase 8. |
+| 4.L | LIVE: risk validation, automatic paper entries, virtual positions, P&L, exits, dashboard updates | Done | Automatic entries through the shared risk engine; Paper trading page updates from `/ws/v1/paper` |
 | 4.1 | Central configuration flags (all 15 listed) | Done | `app/config.py`, `.env.example` |
 | 4.1 | TEST and LIVE mutually exclusive | Done | Config validator; `test_config_and_safety.py` |
 | 4.1 | Never switch modes silently | Done | Boot-time mode difference is audited; `test_database.py` |
-| 4.1 | Show mode prominently in the dashboard | Not started | Phase 8; `GET /system/mode` exists |
+| 4.1 | Show mode prominently in the dashboard | Done | Mode band on every page (colour changes in LIVE), with Kite, market, data age and "Real-money orders: off"; `ModeBand.test.tsx` |
 | 4.1 | Explicit confirmation to switch | Done | Exact phrase "SWITCH TO LIVE"; `test_api.py` |
 | 4.1 | Validate all flags at startup | Done | pydantic settings validation |
 | 4.1 | Real-money execution kept disabled | Done | Flag cannot be true; startup fails |
@@ -107,7 +107,7 @@ Test file names refer to `backend/tests/unit/` and `backend/tests/integration/`.
 | 6 | Persist across restarts; never delete on restart | Done | Restart test; nothing is ever pruned |
 | 6 | 14 is a floor, not the maximum | Done | Test keeps 150+ daily bars |
 | 6 | Sufficient indicator warm-up before LIVE | Done | Readiness includes warm-up bars |
-| 6 | Show the limitation and block signals when history is insufficient | Partial | API refuses with the reason (`InsufficientHistoryError`). UI display is Phase 8. |
+| 6 | Show the limitation and block signals when history is insufficient | Done | API refuses with the reason; Overview shows readiness and reasons per series; Paper shows blocked entries |
 | 6 | Calendar verified only for 2026 | Limitation | Earlier years are flagged "unverified". 2027 must be added before 1 Jan 2027, or LIVE readiness fails closed. |
 
 ## 7. Indicators
@@ -151,7 +151,7 @@ Test file names refer to `backend/tests/unit/` and `backend/tests/integration/`.
 | 9 | Detection is not a trade signal | Done | Only breakouts vote in aggregation |
 | 9 | Full output fields | Done | `DetectedPattern` |
 | 9 | Reverse flag without duplicate events | Done | Mirrored detector; one lifecycle per structure |
-| 9 | Draw boundaries, necklines and breakouts on the chart | Partial | Line geometry is in the API (`lines`). Drawing is Phase 8. |
+| 9 | Draw boundaries, necklines and breakouts on the chart | Done | Market analysis draws boundaries (solid), necklines (dashed) and breakout arrows; Patterns page draws one detection with its evidence |
 
 ## 10. Candlesticks
 
@@ -160,7 +160,7 @@ Test file names refer to `backend/tests/unit/` and `backend/tests/integration/`.
 | 10 | 12 named patterns | Done | 6 bullish rules plus 6 reflected twins |
 | 10 | Thresholds, body and wick ratios, ATR size, context, multi-candle, trend, completed candle | Done | `CandleConfig` |
 | 10 | Unit tests | Done | 28 tests |
-| 10 | Chart markers | Partial | Detections available through the API. Markers are Phase 8. |
+| 10 | Chart markers | Done | Coloured markers on Market analysis; names and evidence on the Patterns page |
 
 ## 11. Signal aggregation
 
@@ -189,7 +189,7 @@ Test file names refer to `backend/tests/unit/` and `backend/tests/integration/`.
 | 12 | LONG stop never decreases; SHORT never increases | Done | Property test plus engine output check |
 | 12 | No future candles in trailing | Done | Updated at bar close, effective from the next bar |
 | 12 | Every SL update stored as an event | Done | `SL_UPDATED` with previous, new, method and time |
-| 12 | Display SL fields | Partial | In the API. UI is Phase 8. |
+| 12 | Display SL fields | Done | Signals (initial SL, trailing SL of the linked paper trade, T1–T3, R:R), Paper positions, trade replay with the trailed stop line |
 
 ## 13. Backtesting
 
@@ -202,16 +202,16 @@ Test file names refer to `backend/tests/unit/` and `backend/tests/integration/`.
 | 13 | Stop and target both crossed in one bar | Done | Stop assumed first, or resolved from lower-timeframe bars when supplied |
 | 13 | All 22 metrics plus equity and drawdown curves | Done | Hand-computed metric test |
 | 13 | 2021–23 / 2024 / 2025–26 splits; no fabricated data | Done | Coverage check reports gaps and never fills them |
-| 13 | Walk-forward; untouched test set; versioning; reproducibility | Done | Test-data tampering leaves the selection unchanged |
+| 13 | Walk-forward; untouched test set; versioning; reproducibility | Done | Test-data tampering leaves the selection unchanged; `POST /backtests/validation` runs splits or rolling folds on the worker; Backtesting page form and results |
 | 13 | Not judged successful on one parameter set | Done | Robustness verdict (share positive, neighbour stability) |
 
 ## 14. Backtest-to-live workflow
 
 | Req | Requirement | Status | Evidence / note |
 |---|---|---|---|
-| 14.1–12 | Select, configure, run, review, save and version a configuration | Partial | Done through the API (config hash, strategy versions). UI is Phase 8. |
+| 14.1–12 | Select, configure, run, review, save and version a configuration | Done | Strategies page (parameters, versions), Backtesting page (configure, run, review, validate); config hashes shown |
 | 14.13–16 | Switch to LIVE, verify Kite and memory, load configuration | Done | `from_backtest` loads the tested configuration; live sessions require LIVE mode and Kite; readiness gate per candle |
-| 14.17–19 | Live signals and paper trades; compare with backtest | Done (backend) | `/reports/test-vs-paper`. Display is Phase 8. |
+| 14.17–19 | Live signals and paper trades; compare with backtest | Done | `/reports/test-vs-paper`; Reports page comparison |
 
 ## 15. Live paper-trading engine
 
@@ -234,7 +234,7 @@ Test file names refer to `backend/tests/unit/` and `backend/tests/integration/`.
 
 | Req | Requirement | Status | Evidence / note |
 |---|---|---|---|
-| 17 | Market (7), providers (4), strategies (5), patterns (5), signals (4), backtests (6), mode/system (4) | Done | Plus extras: login-url, sync, candlesticks, generate, events, pause/resume, status, audit |
+| 17 | Market (7), providers (4), strategies (5), patterns (5), signals (4), backtests (6), mode/system (4) | Done | Plus extras: login-url, sync, candlesticks, generate, events, validation, pause/resume, status, audit, whoami (59 operations) |
 | 17 | Paper APIs (9) | Done | Plus session detail, events, live status and the TEST-vs-paper report |
 | 17 | WebSockets: market, signals, backtests | Done | Envelope with event id, type, instrument, timeframe, timestamp, sequence and payload; resume with `after` |
 | 17 | WebSocket: paper | Done | `/ws/v1/paper` |
@@ -244,8 +244,8 @@ Test file names refer to `backend/tests/unit/` and `backend/tests/integration/`.
 
 | Req | Requirement | Status | Evidence / note |
 |---|---|---|---|
-| 18 | Eight pages | Not started | Phase 8 |
-| 19 | Frontend architecture | Not started | Phase 8 |
+| 18 | Eight pages | Done | Overview, Market analysis, Strategies, Patterns, Signals, Paper trading, Backtesting, Reports; screenshots reviewed at desktop and phone width |
+| 19 | Frontend architecture | Done | React Query (server state), Zustand (session, selection), TradingView Lightweight Charts (candles, overlays, panes, markers), Recharts (equity, drawdown, bars); typed API client; resumable WebSocket hook |
 
 ## 20–22. Structure, objects and time
 
@@ -269,7 +269,7 @@ Test file names refer to `backend/tests/unit/` and `backend/tests/integration/`.
 | 23.U | Unit tests (indicators to mode switching, portfolio) | Done | |
 | 23.I | Integration tests: ingestion → DB → indicators → strategies → aggregator; patterns → aggregator; backtest → report; Kite adapter → candle builder | Done | `test_api.py`, `test_live_adapters.py`, `test_kite_service.py` |
 | 23.I | Integration tests: signal → virtual order → portfolio; candle builder → live pipeline | Done | `test_paper.py`, `test_api.py` |
-| 23.I | Integration tests: WebSocket → React | Not started | Phase 8 |
+| 23.I | Integration tests: WebSocket → React | Done | `useStream.test.tsx` (auth message, ordering, resume, backoff, 4401) and `frontend/e2e/smoke.py` (real backend: UI-queued backtest finishes via `/ws/v1/backtests`) |
 | 23.S1 | No future candles in decisions | Done | `test_no_lookahead.py`, `test_backtest.py`, pattern and aggregate prefix tests |
 | 23.S2 | No duplicate trades for one signal | Done | `test_duplicate_signals_create_one_trade` |
 | 23.S3 | No unfavourable SL movement | Done | Property and engine tests |
@@ -285,7 +285,7 @@ Test file names refer to `backend/tests/unit/` and `backend/tests/integration/`.
 | 23.S13 | 14 sessions checked before LIVE signals | Done | `test_readiness_requires_14_complete_sessions` |
 | 23.S14 | Insufficient warm-up handled safely | Done | Readiness warm-up and strategy HOLD tests |
 | 23.S15 | No real-money order functionality | Done | Static scan plus runtime guard on every SDK write route |
-| 23.F | React Testing Library | Not started | Phase 8 |
+| 23.F | React Testing Library | Done | 16 tests: mode band and switch confirmation, typed-phrase dialog, login without browser storage, stream hook, Signals page, API client, grid parser |
 
 ## 24–26. Logging, security, deployment
 
@@ -299,7 +299,7 @@ Test file names refer to `backend/tests/unit/` and `backend/tests/integration/`.
 | 25 | WebSocket reconnection | Done | Sequence resume test |
 | 25 | Provider separate from simulation | Done | No import path from providers into backtesting |
 | 26 | Backend, worker, PostgreSQL, Redis services | Done | `docker-compose.yml` |
-| 26 | Frontend service | Not started | Phase 8 |
+| 26 | Frontend service | Done | `frontend/Dockerfile` (node build → nginx, non-root), `nginx.conf` proxies `/api` and `/ws`, security headers; compose `frontend` service |
 | 26 | Persistent volume; uncommitted `.env`; startup, shutdown and backup instructions | Done | `docs/INSTALL.md` |
 | 26 | Worker never blocks the API | Done | Separate process; health answered in about 3 ms during a running backtest |
 
@@ -309,9 +309,10 @@ Test file names refer to `backend/tests/unit/` and `backend/tests/integration/`.
 |---|---|---|---|
 | 27 | Phases 1–6 | Done | Backend core |
 | 27 | Phase 7 | Done | Paper trading and live pipeline |
-| 27 | Phases 8–9 | Not started | Next passes |
+| 27 | Phase 8 | Done | React dashboard |
+| 27 | Phase 9 | Not started | Final integration and acceptance |
 | 30.1–2 | HLD and LLD | Done | `docs/` |
 | 30.3 | Architecture diagrams | Done | Mermaid diagrams in HLD |
 | 30.19–20 | REST and WebSocket documentation | Done | `docs/API.md`, `docs/WEBSOCKETS.md`, `docs/openapi.json` |
-| 30.25–27 | Installation, user and developer guides | Done | Backend scope |
+| 30.25–27 | Installation, user and developer guides | Done | Backend and dashboard |
 | 30.28 | Final acceptance report | Partial | `docs/STATUS.md` covers this pass |

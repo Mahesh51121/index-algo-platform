@@ -19,6 +19,7 @@ No endpoint returns Kite credentials or dashboard tokens; a test scans responses
 | `POST /system/mode` | operator | `{"mode":"LIVE","confirmation":"SWITCH TO LIVE"}`. 409 if the phrase is wrong or the configuration is invalid for that mode. Audited either way. |
 | `POST /system/pause` | operator | Stop creating new signals (and, in Phase 7, paper entries) |
 | `POST /system/resume` | operator | `{"confirmation":"RESUME"}` |
+| `GET /system/whoami` | viewer | `{"role":"viewer"|"operator"}` for the presented token; used by the dashboard sign-in |
 | `GET /system/configuration` | viewer | Validated flags; secrets excluded |
 | `GET /system/status` | viewer | Row counts, backtest queue, Kite status |
 | `GET /system/audit?limit=` | viewer | Newest audit entries first |
@@ -92,6 +93,29 @@ Every signal carries `quality_note`: the score measures rule agreement and **is 
 | `GET /backtests/{job_id}/events?trade_ref` | viewer | Ordered event history for replay |
 | `GET /backtests/{job_id}/equity` | viewer | Equity and drawdown curves |
 | `DELETE /backtests/{job_id}` | operator | Not allowed while RUNNING; audited |
+| `POST /backtests/validation` | operator | Body `{"base": BacktestConfig, "validation": ValidationSpec}` (below). Returns `202 {job_id, status:"QUEUED", kind:"validation"}`. The worker runs it; the report is at `breakdown.validation` of `GET /backtests/{job_id}`. |
+
+Every run in `GET /backtests` carries `kind`: `backtest` or `validation`. A validation run has no trades or equity curve (those endpoints return 409) and cannot seed a paper session.
+
+### ValidationSpec
+
+```json
+{
+  "method": "splits",
+  "grid": {"STR-01": {"fast": [5, 9, 13], "slow": [21, 34]}},
+  "splits": {"training": {"start": "2021-01-01", "end": "2023-12-31"},
+             "validation": {"start": "2024-01-01", "end": "2024-12-31"},
+             "test": {"start": "2025-01-01", "end": "2026-12-31"}},
+  "train_months": 12, "test_months": 3,
+  "objective": "expectancy_r", "min_trades": 20, "warmup_bars": 600
+}
+```
+
+- `method`: `splits` (choose on training, pick on validation, evaluate the frozen choice once on test) or `rolling` (choose on `train_months`, evaluate on the next `test_months`, repeat).
+- `grid`: strategy ids to parameter value lists; at most 200 combinations. Unknown strategies, empty lists and duplicate values are rejected (422).
+- `objective`: `expectancy_r` (average R), `net_pnl`, `profit_factor` or `sharpe`.
+- Splits must be chronological and non-overlapping. A split without enough stored data is reported as unavailable and not evaluated.
+- If the base `signal_source` is a single strategy, the grid must include it; pattern-only sources are refused because strategy parameters would not affect them.
 
 ### BacktestConfig (all fields optional)
 

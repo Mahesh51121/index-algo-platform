@@ -18,6 +18,7 @@ class VirtualOrderBook:
     def __init__(self, session, paper: m.PaperSession, strategy_label: str):
         self.s, self.paper, self.label = session, paper, strategy_label
         self.repo = Repository(session)
+        self.signal_ids: dict[str, int] = {}  # signal key -> signals.id, set by the engine
 
     def _row(self, ref: str) -> m.PaperTradeRow | None:
         return self.s.scalar(select(m.PaperTradeRow).where(
@@ -49,6 +50,7 @@ class VirtualOrderBook:
                 paper_session_id=self.paper.id,
                 instrument_id=self.repo.instrument_id(self.paper.instrument),
                 entry_key=p["key"], trade_ref=ref, strategy_code=self.label,
+                signal_id=self.signal_ids.get(p["key"]),
                 direction="LONG" if p["direction"] > 0 else "SHORT",
                 status=TradeStatus.OPEN.value, quantity=p["quantity"],
                 entry_time=datetime.fromisoformat(e["time"]), entry_price=p["price"],

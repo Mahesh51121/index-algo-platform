@@ -1,4 +1,6 @@
 """Application services shared by the API and the worker."""
+import hashlib
+import json
 import threading
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -12,7 +14,7 @@ from app.core.logging import log_event
 from app.data.calendar import ExchangeCalendar
 from app.data.ingestion import ingest
 from app.data.memory_store import SessionMemory
-from app.database.repository import AnalysisRepository, BacktestRepository, Repository
+from app.database.repository import AnalysisRepository, BacktestRepository, Repository, _json
 from app.database.session import transaction
 from app.database import models as m
 from app.patterns.candlesticks import detections
@@ -98,11 +100,57 @@ def submit_backtest(factory, config: BacktestConfig, mode: AppMode, actor: str) 
     return job
 
 
+def submit_validation(factory, config: BacktestConfig, spec, mode: AppMode, actor: str) -> str:
+    """Queue a train/validation/test or rolling walk-forward job on the same worker queue."""
+    job = str(uuid.uuid4())
+    stored = {**config.model_dump(mode="json"), "validation": spec.model_dump(mode="json")}
+    h = hashlib.sha256(json.dumps(stored, sort_keys=True).encode()).hexdigest()
+    with transaction(factory) as s:
+        BacktestRepository(s).create_run(job, mode.value, stored, h)
+        Repository(s).audit(actor, "VALIDATION_SUBMITTED", {"job_id": job,
+                                                            "method": spec.method})
+    return job
+
+
+def execute_validation(factory, run_id: int, calendar: ExchangeCalendar) -> None:
+    from app.backtesting.engine import data_hash
+    from app.backtesting.walk_forward import ValidationSpec, run_validation
+    with transaction(factory) as s:
+        run = s.get(m.BacktestRun, run_id)
+        stored = dict(run.config)
+        spec = ValidationSpec.model_validate(stored.pop("validation"))
+        cfg = BacktestConfig.model_validate(stored)
+        run.progress = 0.05
+    try:
+        with transaction(factory) as s:
+            # The splits or folds define the periods; every stored candle is loaded.
+            df, bench = load_with_benchmark(Repository(s), cfg.instrument, cfg.timeframe)
+        if df.empty:
+            raise InsufficientHistoryError("no stored candles for this instrument and timeframe")
+        report = run_validation(cfg, spec, df, bench, calendar)
+        with transaction(factory) as s:
+            run = s.get(m.BacktestRun, run_id)
+            run.data_hash = data_hash(df)
+            run.result_hash = hashlib.sha256(json.dumps(report, sort_keys=True, default=str)
+                                             .encode()).hexdigest()
+            s.add(m.BacktestMetric(run_id=run.id, scope="validation", metrics=_json(report),
+                                   equity_curve=[], drawdown_curve=[]))
+            run.status, run.progress = "COMPLETED", 1.0
+            run.finished_at = datetime.now(timezone.utc)
+    except Exception as exc:  # recorded on the run; the worker keeps going
+        with transaction(factory) as s:
+            run = s.get(m.BacktestRun, run_id)
+            run.status, run.error = "FAILED", f"{type(exc).__name__}: {exc}"[:2000]
+            run.finished_at = datetime.now(timezone.utc)
+
+
 def execute_backtest(factory, run_id: int, calendar: ExchangeCalendar) -> None:
     """Runs one claimed job. Progress is committed separately so the dashboard can follow it."""
     with transaction(factory) as s:
-        run = s.get(m.BacktestRun, run_id)
-        cfg = BacktestConfig.model_validate(run.config)
+        config = dict(s.get(m.BacktestRun, run_id).config)
+    if "validation" in config:
+        return execute_validation(factory, run_id, calendar)
+    cfg = BacktestConfig.model_validate(config)
     log_event(EventType.BACKTEST_STARTED, instrument=cfg.instrument.value,
               timeframe=cfg.timeframe.value, source="worker", ref=str(run_id))
 

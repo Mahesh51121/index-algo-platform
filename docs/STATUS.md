@@ -1,23 +1,45 @@
-# Implementation status and acceptance report — pass 2
+# Implementation status and acceptance report — pass 3
 
 **Date:** 29 November 2026.
 
-**Scope:** development phases 1–7. That is the complete backend, plus paper trading:
+**Scope:** development phases 1–8: the complete backend, paper trading (replay and live), and the React dashboard.
 
-- replay sessions over stored history (TEST mode);
-- the live pipeline and live paper sessions (LIVE mode);
-- the paper API and WebSocket stream;
-- a TEST-vs-paper report.
+Pass 3 added:
 
-**Next:** phase 8 (React dashboard) and phase 9 (final integration and acceptance).
+- the dashboard: eight pages, the always-visible mode band, sign-in, charts with indicator overlays and panes, pattern boundaries, necklines and breakout arrows, candlestick markers, a chart replay slider, per-trade replay, live updates over WebSockets, and CSV/JSON report export;
+- parameter validation as a worker job (`POST /backtests/validation`: train/validate/test splits or rolling walk-forward) with its own form and results view;
+- `GET /system/whoami` for sign-in;
+- the frontend Docker image (nginx serving the app and proxying `/api` and `/ws`) and its compose service; the backend port is now published on loopback only;
+- frontend tests and a browser end-to-end check.
+
+**Next:** phase 9 (final integration and acceptance).
 
 ## Test results
 
 ```
-309 passed in about 4 minutes   (pytest 9.1.1, Python 3.13, PostgreSQL 16.15)
-line coverage 95 %                (pytest-cov over backend/app)
-ruff: all checks passed           (E, F, W, B rule sets)
+backend   310 passed in about 2.5 minutes  (pytest 9.1.1, Python 3.13, PostgreSQL 16.15)
+          line coverage 95 %               (pytest-cov over backend/app)
+          ruff: all checks passed          (E, F, W, B rule sets)
+frontend  16 passed                        (vitest 3, React Testing Library, jsdom)
+          tsc --noEmit clean; production build 3.6 s
+e2e       passed                           (Chromium via Playwright against uvicorn + worker + PostgreSQL + nginx config)
 ```
+
+| Frontend suite | Tests | Covers |
+|---|---|---|
+| `ModeBand.test.tsx` | 3 | Mode and "real-money orders: off" shown; switch sent only after the typed phrase, with the operator token; a refusal is shown; viewers get no switch |
+| `ConfirmDialog.test.tsx` | 2 | Button enabled only on the exact phrase (case-sensitive); server error shown |
+| `Login.test.tsx` | 2 | Role taken from the server; token never in localStorage, sessionStorage or cookies; rejected token explained |
+| `useStream.test.tsx` | 4 | Token in the first message, never the URL; out-of-order and repeated sequences dropped; resume with `after=`; backoff 1 s → 30 s; stop on 4401 |
+| `Signals.test.tsx` | 2 | Levels, R:R and the linked paper trade's trailing stop in the table; explanation, quality disclaimer and evidence on selection; empty state |
+| `api.test.ts` | 2 | Query building; 401 signs out and surfaces the server's message |
+| `Backtesting.test.ts` | 1 | Parameter-grid parsing |
+
+`frontend/e2e/smoke.py` signs in, queues a backtest from the form, waits for the worker's completion to arrive over `/ws/v1/backtests/{id}` and render, checks that the token is in neither browser storage nor any WebSocket URL, and opens all eight pages checking for API errors.
+
+### Dashboard review
+
+Every page was screenshotted at 1440 px and the Overview and Market pages at 390 px (phone), and reviewed. Fixes from that review: tables and stat grids no longer push the page wider than a phone screen; segmented controls wrap instead of breaking words; the market chart opens on the latest 300 candles with IST date ticks; pattern names were removed from the chart (they overlapped) in favour of breakout arrows and the Patterns page; data age reads "2 days" rather than "2945 min"; trade-event labels read as words.
 
 | Suite | Tests | Covers |
 |---|---|---|
@@ -121,7 +143,7 @@ The container commands were run as separate processes against PostgreSQL 16:
 | All 20 chart pattern detectors work | ✅ |
 | All 12+ candlestick detectors work | ✅ |
 | Indicators calculate correctly | ✅ |
-| Pattern boundaries drawn / necklines displayed | ⏳ Geometry served by the API; drawing comes in phase 8 |
+| Pattern boundaries drawn / necklines displayed | ✅ Market analysis and Patterns pages |
 | Breakouts confirmed correctly | ✅ |
 | Signals include explanations | ✅ |
 | Entry calculation, initial SL, multiple targets, dynamic SL, breakeven | ✅ |
@@ -130,18 +152,18 @@ The container commands were run as separate processes against PostgreSQL 16:
 | Historical backtests execute | ✅ |
 | Costs and slippage configurable | ✅ |
 | Performance metrics calculated | ✅ |
-| Equity curve displayed | ⏳ Served by the API; display comes in phase 8 |
+| Equity curve displayed | ✅ Backtesting and Reports pages |
 | Drawdown calculated | ✅ |
-| Trade replay works | ⚠️ Event replay API done; replay UI comes in phase 8 |
+| Trade replay works | ✅ Per-trade replay (entry, exits, trailed stop, targets) and a chart replay slider |
 | No look-ahead bias detected | ✅ |
 | Results reproducible | ✅ |
 | TEST and LIVE flags work | ✅ |
 | Kite market-data connectivity | ⚠️ As above |
 | Live signal generation; automatic simulated trades; virtual positions; trailing SL; exits; P&L | ✅ (tested with a fake Kite ticker) |
-| WebSocket dashboard updates | ⏳ Market, signal, backtest and paper streams done; dashboard is phase 8 |
+| WebSocket dashboard updates | ✅ Backtest progress, paper events, signals and market events; verified end to end in a browser |
 | Events persisted | ✅ |
-| All eight frontend pages, charts, overlays, configuration UI | ⏳ Phase 8 |
-| System health visible | ✅ API (`/system/health`, `/system/status`); UI is phase 8 |
+| All eight frontend pages, charts, overlays, configuration UI | ✅ |
+| System health visible | ✅ Overview page and the mode band |
 | No real-money order submission functionality | ✅ |
 | Credentials protected | ✅ |
 | No duplicate paper entries | ✅ |
@@ -153,10 +175,9 @@ The container commands were run as separate processes against PostgreSQL 16:
 
 | Feature | Reason / plan |
 |---|---|
-| React dashboard: eight pages, charts, pattern overlays, replay UI, report export; React Testing Library tests | Phase 8 |
-| Frontend Docker service | Phase 8 |
-| Walk-forward API endpoint | With phase 8 (module done and tested) |
-| Live paper trading against the real Kite feed | Built and tested with a fake ticker; needs your Kite credentials to exercise |
+| Phase 9: final integration and acceptance | Next pass |
+| Live paper trading against the real Kite feed | Built and tested with a fake ticker; needs your Kite credentials, run on your machine (this environment cannot reach api.kite.trade) |
+| Building the Docker images | Docker Hub is blocked here. Both Dockerfiles, the compose file and the nginx configuration were checked natively instead |
 
 ## Known limitations
 
@@ -171,6 +192,8 @@ The container commands were run as separate processes against PostgreSQL 16:
 7. **Indicators** are recalculated in full for each completed candle (milliseconds at these sizes) rather than with incremental calculators. They are never recalculated per tick.
 8. **Docker images** were not built in this environment.
 9. **Muhurat and Budget-day** special sessions count as trading sessions in the 14-session memory. This is a design choice; it can be made configurable if you prefer to exclude them.
+10. **Dashboard fonts** load from Google Fonts; offline, the browser falls back to system fonts.
+11. **Parameter validation** tunes strategy parameters only. Risk settings (stop multiple, targets) are fixed by the base configuration; run separate validations to compare them.
 
 ## Sources used for exchange and provider facts
 

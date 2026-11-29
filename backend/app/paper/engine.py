@@ -167,9 +167,17 @@ class PaperEngine:
                 book.apply(e, closed)
             buffer.clear()
             self.sim.events.clear()  # persisted already; keep memory flat
-            if an.frame.decision.iloc[i] != NONE and (live or self.sim.s.action[i]):
+            act = int(self.sim.s.action[i])
+            key = f"{self.cfg.signal_source}:{df.index[i].isoformat()}:{act}"
+            if act and self.cfg.signal_source in an.strategies:
+                src = self.cfg.signal_source
+                book.signal_ids[key] = repo.save_signal(
+                    an.strategies[src].signal_at(an.ctx, an.strategy_out[src], i), "INDIVIDUAL")
+            elif an.frame.decision.iloc[i] != NONE and (live or act):
                 agg = an.signal_at(i)
-                repo.save_signal(agg.signal, agg.decision, agg.votes)
+                saved = repo.save_signal(agg.signal, agg.decision, agg.votes)
+                if act:
+                    book.signal_ids[key] = saved
             if live or i == len(df) - 1 or days[i] != days[min(i + 1, len(df) - 1)]:
                 self._snapshot(s, row, full, i)
         book.mark_open(self.sim.positions, float(df.close.iloc[-1]))

@@ -2,7 +2,7 @@
 
 ## 1. Purpose and hard boundary
 
-This is an **educational research and paper-trading platform** for the NIFTY 50 and NIFTY Bank indices. It imports and stores market data, analyses it with indicators, strategies and pattern detectors, combines the evidence into explained research signals, and simulates trades in backtests. A later phase adds live paper trading.
+This is an **educational research and paper-trading platform** for the NIFTY 50 and NIFTY Bank indices. It imports and stores market data, analyses it with indicators, strategies and pattern detectors, combines the evidence into explained research signals, simulates trades in backtests, and paper trades on replayed or live data. A React dashboard presents all of it.
 
 It never sends a real order. The boundary is enforced three ways:
 
@@ -42,7 +42,7 @@ flowchart LR
   DB[(PostgreSQL 16)]
   API[FastAPI REST + WebSockets]
   WK[Worker process]
-  UI["React dashboard (Phase 8)"]
+  UI["React dashboard"]
 
   CSV --> V
   KH --> V
@@ -78,8 +78,10 @@ flowchart TB
     BE[backend<br/>uvicorn app.main]
     WK[worker<br/>python -m app.worker]
     RD[(redis<br/>optional profile)]
+    FE[frontend<br/>nginx: static app,<br/>proxies /api and /ws]
   end
-  Browser -- HTTPS / WSS --> BE
+  Browser -- HTTP(S) / WS(S) --> FE
+  FE --> BE
   MIG --> PG
   BE --> PG
   WK --> PG
@@ -89,6 +91,7 @@ flowchart TB
 - **The API never runs a backtest.** `POST /backtests` writes a QUEUED row and returns a job id. The worker claims jobs with `SELECT … FOR UPDATE SKIP LOCKED`, so several workers can run safely. Progress is written to the run row and streamed over `/ws/v1/backtests/{id}`.
 - **Safe shutdown.** On SIGTERM the worker finishes its current job and exits; compose allows 10 minutes. Jobs left RUNNING by a crash are re-queued when the worker starts.
 - **Live pipeline in the API process.** It runs inside the API process because that process holds the Kite session: Kite WebSocket → candle builders → queue → storage → live paper sessions. Replay paper sessions run on the worker.
+- **Dashboard.** nginx serves the built React app and proxies `/api` and `/ws` to the backend, so the browser talks to one origin. The backend port is bound to the host's loopback only.
 - **PostgreSQL is the only durable store.** Redis is optional and holds nothing that must survive.
 
 ## 4. Operating modes
@@ -158,7 +161,24 @@ For each completed candle `t`, every component reads only bars `≤ t`. This is 
 - **Audit log:** a database trigger rejects UPDATE, DELETE and TRUNCATE.
 - **Containers** run as a non-root user.
 
-## 9. Scaling notes
+## 9. Dashboard
+
+| Page | Shows | Main endpoints |
+|---|---|---|
+| Overview | Health, data per series, LIVE readiness and reasons, CSV import, Kite connect and sync, latest signals, paper summary, audit | `/system/*`, `/market/status`, `/market/import`, `/providers/kite/*` |
+| Market analysis | Candles with EMA/SMA/VWAP/Bollinger/Supertrend overlays, RSI/MACD/ATR panes, confirmed pattern breakouts with boundaries and necklines, candlestick markers, replay slider | `/market/candles`, `/market/indicators`, `/patterns/detected`, `/patterns/candlesticks`, `/signals` |
+| Strategies | Rules, parameters, versioned configuration, latest signal and backtest performance | `/strategies*` |
+| Patterns | Catalogue, detections with lifecycle and evidence, a chart of one detection, statistics | `/patterns*` |
+| Signals | Combined and individual signals with entry reference, initial and trailing SL, targets, R:R, quality, reasons and evidence | `/signals*`, `/paper/positions` |
+| Paper trading | Sessions, controls (pause, resume, stop, reset with typed confirmation), portfolio, positions, trades, event timeline | `/paper/*`, `/ws/v1/paper` |
+| Backtesting | Configuration form, run queue with live progress, metrics, equity and drawdown, trades and replay; parameter validation | `/backtests*`, `/ws/v1/backtests/{id}` |
+| Reports | Metrics, monthly table, per-source breakdown, pattern statistics, TEST vs paper, CSV and JSON export | `/backtests/*`, `/patterns/statistics`, `/reports/test-vs-paper` |
+
+- **State.** React Query holds server data and refetches on WebSocket events; Zustand holds the session token, role and selected index and timeframe.
+- **Token.** The dashboard token is typed in at sign-in and kept in memory only, never in browser storage. Kite credentials never reach the browser.
+- **Roles.** Viewers see everything but every action button is disabled; the backend enforces the same rule.
+
+## 10. Scaling notes
 
 - Pattern scanning costs about 1.3 ms per bar. Five years of 5-minute data (about 94,000 bars) scans in about 2 minutes on the worker.
 - A full backtest with 18 per-source breakdowns over about 3,000 bars takes about 12 seconds.

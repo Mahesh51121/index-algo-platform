@@ -119,13 +119,16 @@ class Analysis:
             reasons.append("volume unavailable for this index; not used as confirmation")
         reasons += [f"filter: {f}" for f in filters]
         stop = row.stop_long if side > 0 else row.stop_short if side < 0 else np.nan
+        levels = _risk_levels_impl(self, i, side, stop) if side else {}
         sig = TradingSignal(
             strategy_id="AGGREGATE", instrument=self.ctx.instrument,
             timeframe=self.ctx.timeframe,
             action={1: Action.BUY, -1: Action.SELL, 0: Action.HOLD}[side],
             direction={1: Direction.LONG, -1: Direction.SHORT, 0: Direction.NEUTRAL}[side],
             timestamp=self.ctx.close_times[i], reference_price=float(df.close.iloc[i]),
-            initial_sl=float(stop) if np.isfinite(stop) else None,
+            initial_sl=levels.get("initial_sl"), entry_price=levels.get("entry"),
+            targets=levels.get("targets", []),
+            target_price=(levels.get("targets") or [None])[0],
             quality_score=float(row.quality) if side else None, quality_note=QUALITY_SCORE_DISCLAIMER,
             reasons=reasons, conflicts=conflicts,
             evidence={"decision": decision, "bull_weight": float(row.bull_w),
@@ -137,6 +140,25 @@ class Analysis:
                                            else row.pattern_stop_short)})
         return AggregatedSignal(decision=decision, signal=sig, individual=individual,
                                 votes=votes, filters=filters)
+
+
+def _risk_levels_impl(an: "Analysis", i: int, side: int, strategy_stop: float) -> dict:
+    """Indicative levels from the shared risk engine (default settings), using this candle's
+    close as the entry reference. The simulated fill happens on the next candle."""
+    from app.risk.stop_loss import StopConfig, initial_stop
+    from app.risk.targets import TargetConfig, compute_targets
+    df, cfg = an.df, StopConfig()
+    atr = float(an.ctx.ind.get("atr").iloc[i])
+    lo = df.low.iloc[max(0, i - cfg.swing_lookback + 1):i + 1].min()
+    hi = df.high.iloc[max(0, i - cfg.swing_lookback + 1):i + 1].max()
+    entry = float(df.close.iloc[i])
+    r = initial_stop(side, entry, cfg, atr=atr, swing_low=lo, swing_high=hi,
+                     strategy_stop=strategy_stop if np.isfinite(strategy_stop) else None)
+    if r.price is None:
+        return {"entry": entry}
+    return {"entry": entry, "initial_sl": round(r.price, 2),
+            "targets": [round(t, 2) for t in compute_targets(side, entry, r.price,
+                                                              TargetConfig())]}
 
 
 def _num(x):

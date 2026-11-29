@@ -21,6 +21,18 @@ backend/
     main.py / worker.py     process entry points
   migrations/               Alembic
   tests/unit, tests/integration, tests/synthetic.py, tests/pattern_shapes.py
+frontend/
+  src/app/                  App shell, routes, theme (CSS tokens, light and dark)
+  src/services/api.ts       typed fetch client (bearer token, errors, 401 → sign out)
+  src/hooks/queries.ts      React Query hooks, one per endpoint
+  src/hooks/useStream.ts    authenticated WebSocket with sequence resume and backoff
+  src/store/session.ts      Zustand: token (memory only), role, selected index/timeframe
+  src/charts/               Lightweight Charts candle chart; Recharts curves
+  src/components/           mode band, confirm dialog, panels, loading/empty/error states
+  src/pages/                the eight pages and Login
+  src/test/                 test setup, fetch mock, render helper
+  e2e/smoke.py              browser check against a running stack
+  Dockerfile, nginx.conf    production image
 ```
 
 ## Ground rules
@@ -94,5 +106,15 @@ pytest tests/unit -k patterns            # a subset
 pytest --cov=app --cov-report=term
 ruff check app tests --select E,F,W,B --ignore E501,B008,B905,E731,E741
 ```
+
+Frontend:
+
+```bash
+cd frontend && npm test && npm run typecheck
+```
+
+- Component tests mock `fetch` with `src/test/fetchMock.ts`; pass a function as the handler to return an error status.
+- `useStream` takes a `socketFactory` so tests can drive a fake socket.
+- New pages should use the `Q` component for loading, empty and error states, and `useAction` for operator actions so errors are shown.
 
 Test data is **synthetic** and labelled as such: seeded random walks in `tests/synthetic.py` and hand-drawn shapes in `tests/pattern_shapes.py`. No test claims to use real market data. Indicator values are checked against TA-Lib, which is a test-only dependency.

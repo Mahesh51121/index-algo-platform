@@ -57,6 +57,9 @@ def create(body: SessionCreate, request: Request, session=Depends(db),
         run = session.scalar(select(m.BacktestRun).where(m.BacktestRun.job_id == body.from_backtest))
         if run is None or run.status != "COMPLETED":
             raise HTTPException(409, "source backtest not found or not completed")
+        if "validation" in run.config:
+            raise HTTPException(409, "a validation run has no single tested configuration; "
+                                     "run a backtest with the selected parameters first")
         cfg_dict = run.config
     try:
         cfg = BacktestConfig.model_validate(cfg_dict or {})
@@ -129,6 +132,7 @@ def _trades(session, session_id: int | None, status: str | None, limit: int):
         q = q.where(m.PaperTradeRow.status == status)
     rows = session.scalars(q.order_by(m.PaperTradeRow.id.desc()).limit(limit))
     return [{"id": t.id, "session_id": t.paper_session_id, "trade_ref": t.trade_ref,
+             "signal_id": t.signal_id,
              "source": t.strategy_code, "direction": t.direction, "status": t.status,
              "quantity": t.quantity, "entry_time": t.entry_time, "entry_price": t.entry_price,
              "initial_sl": t.initial_sl, "current_sl": t.current_sl, "targets": t.targets,

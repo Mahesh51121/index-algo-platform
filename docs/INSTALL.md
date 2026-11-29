@@ -2,7 +2,7 @@
 
 ## Requirements
 
-- Docker 24+ with Compose v2, **or** Python 3.13 and PostgreSQL 16 for a local install.
+- Docker 24+ with Compose v2, **or** Python 3.13, PostgreSQL 16 and Node.js 22 for a local install.
 - For live market data (optional): a Zerodha Kite Connect app with its API key and secret. The historical data API is included in the Kite Connect subscription.
 
 ## Docker (recommended)
@@ -19,14 +19,16 @@ Edit `.env` before starting:
 Then:
 
 ```bash
-docker compose up -d --build       # postgres → migrate → backend + worker
-docker compose ps                  # backend should be "healthy"
+docker compose up -d --build       # postgres → migrate → backend + worker → frontend
+docker compose ps
 curl localhost:8000/api/v1/system/health
 ```
 
+Open the dashboard at http://localhost:8080 (set `FRONTEND_PORT` in `.env` to change it) and sign in with `API_VIEWER_TOKEN` or `API_OPERATOR_TOKEN`. The backend port 8000 is published on the host's loopback interface only; browsers reach the API through the frontend's nginx proxy. To expose the dashboard beyond this machine, put it behind a TLS-terminating reverse proxy and keep the tokens long and random.
+
 Optional Redis: `docker compose --profile redis up -d`.
 
-The API documentation is at http://localhost:8000/docs.
+The API documentation is at http://localhost:8000/docs (from the host).
 
 > In the build environment used for this release, Docker Hub was not reachable, so the images were not built there. The same commands — `alembic upgrade head`, `uvicorn app.main:create_app --factory`, `python -m app.worker` — were run natively against PostgreSQL 16 and exercised end to end.
 
@@ -67,7 +69,14 @@ export API_VIEWER_TOKEN=... API_OPERATOR_TOKEN=...
 alembic upgrade head
 uvicorn app.main:create_app --factory --port 8000     # terminal 1
 python -m app.worker                                  # terminal 2
+
+cd ../frontend
+npm ci
+npm run dev                  # terminal 3: http://localhost:5173, proxies /api and /ws to :8000
+# or: npm run build && npm run preview   (http://localhost:8080)
 ```
+
+Set `BACKEND_URL` if the backend is not on `http://localhost:8000`.
 
 ### Running the tests
 
@@ -76,7 +85,18 @@ The tests need a **disposable** PostgreSQL database. They drop and recreate its 
 ```bash
 createdb algo_test
 export TEST_DATABASE_URL=postgresql+psycopg://USER:PASS@localhost:5432/algo_test
-pytest --cov=app          # 309 tests; about 2.5 minutes
+pytest --cov=app          # 310 tests; about 2.5 minutes
+```
+
+Frontend:
+
+```bash
+cd frontend
+npm test                  # 16 component and hook tests (vitest, React Testing Library)
+npm run typecheck
+# Browser end-to-end check against a running stack with stored NIFTY 15m candles:
+pip install playwright && playwright install chromium
+DASHBOARD_URL=http://localhost:8080 OPERATOR_TOKEN=... python e2e/smoke.py
 ```
 
 Without `TEST_DATABASE_URL`, the database tests are skipped and the rest still run.
