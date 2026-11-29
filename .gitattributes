@@ -1,0 +1,5 @@
+# Keep LF endings in the repository and in Docker build contexts, even on Windows checkouts.
+* text=auto eol=lf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+*.png binary

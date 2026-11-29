@@ -34,6 +34,8 @@ Your data (candles, signals, trades) lives in a Docker volume named `pgdata`, no
 
 ## 2. One-time setup
 
+**On Windows, the quick way:** double-click `scripts\windows\start-platform.cmd` (or a copy of it on your Desktop). It checks for Git and Docker Desktop and offers to install them. It then clones or updates the code into `%USERPROFILE%\index-algo-platform`, creates `.env` with random passwords and tokens, asks for your Kite API key and secret (you can skip them), starts everything and opens the dashboard. It prints your operator token on the first run. Run the same file any time to update and restart. Sections 2.1 to 2.4 below are the manual equivalent.
+
 ### 2.1 Install
 
 1. **Docker Desktop** (Windows or Mac) from docker.com. On Windows, accept the WSL 2 option when asked. Start it once and wait until it says it is running.
