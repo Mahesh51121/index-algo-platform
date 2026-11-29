@@ -40,6 +40,8 @@ services:
   worker:
     <<: *backend
     command: ["python", "-m", "app.worker"]
+    healthcheck:
+      disable: true          # the image's HTTP check is for the API; the worker serves no HTTP
     stop_grace_period: 10m   # lets a running backtest finish on shutdown
     depends_on:
       migrate: {condition: service_completed_successfully}
