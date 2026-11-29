@@ -40,6 +40,12 @@ services:
   worker:
     <<: *backend
     command: ["python", "-m", "app.worker"]
+    healthcheck:   # the worker serves no HTTP; it writes a heartbeat after each DB ping
+      test: ["CMD", "python", "-c", "from app.worker import healthcheck; healthcheck()"]
+      interval: 30s
+      timeout: 10s
+      start_period: 30s
+      retries: 3
     stop_grace_period: 10m   # lets a running backtest finish on shutdown
     depends_on:
       migrate: {condition: service_completed_successfully}
