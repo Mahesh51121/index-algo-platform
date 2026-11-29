@@ -1,0 +1,39 @@
+{
+  "_notes": "NSE capital-market calendar. Add a year to covered_years ONLY after loading that year's official circular. LIVE readiness fails closed for uncovered years.",
+  "covered_years": [2026],
+  "sources": {
+    "holidays_2026": "https://nsearchives.nseindia.com/content/circulars/FAOP71777.pdf (same list applies to CM, circular NSE/CMTR/71775)",
+    "2026-01-15": "https://nsearchives.nseindia.com/content/circulars/CMTR72260.pdf",
+    "2026-02-01": "https://nsearchives.nseindia.com/content/circulars/CMTR72349.pdf",
+    "2026-11-08": "https://nsearchives.nseindia.com/content/circulars/CMTR76941.pdf",
+    "regime_2026-08-03": "https://www.nseindia.in/static/products-services/closing-auction-session",
+    "regime_2026-12-07": "https://zerodha.com/marketintel/bulletin/461085/changes-to-closing-auction-session-cas-from-december-7-2026 (broker bulletin; confirm against the NSE circular)"
+  },
+  "holidays": {
+    "2026-01-15": "Maharashtra municipal elections",
+    "2026-01-26": "Republic Day",
+    "2026-03-03": "Holi",
+    "2026-03-26": "Shri Ram Navami",
+    "2026-03-31": "Shri Mahavir Jayanti",
+    "2026-04-03": "Good Friday",
+    "2026-04-14": "Dr. Baba Saheb Ambedkar Jayanti",
+    "2026-05-01": "Maharashtra Day",
+    "2026-05-28": "Bakri Id",
+    "2026-06-26": "Muharram",
+    "2026-09-14": "Ganesh Chaturthi",
+    "2026-10-02": "Mahatma Gandhi Jayanti",
+    "2026-10-20": "Dussehra",
+    "2026-11-10": "Diwali-Balipratipada",
+    "2026-11-24": "Prakash Gurpurb Sri Guru Nanak Dev",
+    "2026-12-25": "Christmas"
+  },
+  "special_sessions": {
+    "2026-02-01": {"name": "Union Budget live session", "open": "09:15", "continuous_end": "15:30", "window_end": "15:30"},
+    "2026-11-08": {"name": "Muhurat trading", "open": "14:20", "continuous_end": "15:15", "window_end": "15:35"}
+  },
+  "regimes": [
+    {"effective_from": "1996-01-01", "open": "09:15", "continuous_end": "15:30", "window_end": "15:30"},
+    {"effective_from": "2026-08-03", "open": "09:15", "continuous_end": "15:15", "window_end": "15:35"},
+    {"effective_from": "2026-12-07", "open": "09:15", "continuous_end": "15:30", "window_end": "15:40"}
+  ]
+}

@@ -1,0 +1,81 @@
+"""Shared enumerations."""
+from enum import StrEnum
+
+
+class AppMode(StrEnum):
+    TEST = "TEST"
+    LIVE = "LIVE"  # live market DATA + simulated paper trades only
+
+
+class Instrument(StrEnum):
+    NIFTY = "NIFTY"
+    BANKNIFTY = "BANKNIFTY"
+
+
+class Timeframe(StrEnum):
+    M5 = "5m"
+    M15 = "15m"
+    H1 = "1h"
+    D1 = "1d"
+
+    @property
+    def minutes(self) -> int:
+        return {"5m": 5, "15m": 15, "1h": 60, "1d": 1440}[self.value]
+
+    @property
+    def is_intraday(self) -> bool:
+        return self in (Timeframe.M5, Timeframe.M15)
+
+
+class Action(StrEnum):
+    BUY = "BUY"
+    SELL = "SELL"
+    HOLD = "HOLD"
+
+
+class Direction(StrEnum):
+    LONG = "LONG"
+    SHORT = "SHORT"
+    NEUTRAL = "NEUTRAL"
+
+
+class PatternStatus(StrEnum):
+    DETECTED = "DETECTED"
+    FORMING = "FORMING"
+    COMPLETED = "COMPLETED"
+    BREAKOUT_CONFIRMED = "BREAKOUT_CONFIRMED"
+    INVALIDATED = "INVALIDATED"
+    EXPIRED = "EXPIRED"
+
+
+class TradeStatus(StrEnum):
+    PENDING = "PENDING"
+    OPEN = "OPEN"
+    CLOSED = "CLOSED"
+    REJECTED = "REJECTED"
+
+
+class EventType(StrEnum):
+    DATA_RECEIVED = "DATA_RECEIVED"
+    CANDLE_VALIDATED = "CANDLE_VALIDATED"
+    CANDLE_REJECTED = "CANDLE_REJECTED"
+    INDICATOR_CALCULATED = "INDICATOR_CALCULATED"
+    PATTERN_DETECTED = "PATTERN_DETECTED"
+    PATTERN_CONFIRMED = "PATTERN_CONFIRMED"
+    PATTERN_INVALIDATED = "PATTERN_INVALIDATED"
+    SIGNAL_GENERATED = "SIGNAL_GENERATED"
+    SIGNAL_REJECTED = "SIGNAL_REJECTED"
+    SIMULATED_ENTRY = "SIMULATED_ENTRY"
+    SL_UPDATED = "SL_UPDATED"
+    TARGET_REACHED = "TARGET_REACHED"
+    SIMULATED_EXIT = "SIMULATED_EXIT"
+    BACKTEST_STARTED = "BACKTEST_STARTED"
+    BACKTEST_COMPLETED = "BACKTEST_COMPLETED"
+    MODE_CHANGED = "MODE_CHANGED"
+    KITE_CONNECTED = "KITE_CONNECTED"
+    KITE_DISCONNECTED = "KITE_DISCONNECTED"
+    DATA_GAP_DETECTED = "DATA_GAP_DETECTED"
+    SESSION_MEMORY_UPDATED = "SESSION_MEMORY_UPDATED"
+    PAPER_SESSION_STARTED = "PAPER_SESSION_STARTED"
+    PAPER_SESSION_PAUSED = "PAPER_SESSION_PAUSED"
+    PAPER_SESSION_STOPPED = "PAPER_SESSION_STOPPED"
